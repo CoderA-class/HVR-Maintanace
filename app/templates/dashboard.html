@@ -1,0 +1,165 @@
+{% extends 'layout.html' %}
+
+{% block title %}Dashboard | HVR Maintenance{% endblock %}
+
+{% block page_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+{% endblock %}
+
+{% block page %}
+<div class="dash"
+     data-svg-base="{{ url_for('static', filename='floorplans/') }}"
+     data-floors='{{ floor_map|tojson }}'
+     data-detail-url="{{ url_for('dashboard.room_detail', room='__ROOM__') }}"
+     {% if session.get('role') == 'ADMIN' %}data-edit-room-url="{{ url_for('admin.edit_room', code='__ROOM__') }}"{% endif %}
+     data-qr-svg-url="{{ url_for('rooms.qr_svg', code='__ROOM__') }}"
+     data-qr-png-url="{{ url_for('rooms.qr_png', code='__ROOM__', download=1) }}"
+     data-qr-label-url="{{ url_for('rooms.qr_label', code='__ROOM__') }}">
+
+    <header class="dash-bar">
+        <div class="dash-heading">
+            <h1 class="dash-title">Room status</h1>
+            <span class="dash-caption">Select a room on the map to view details and actions</span>
+        </div>
+
+        <button type="button" class="btn scanner-open" id="open-qr-scanner">
+            <svg aria-hidden="true"><use href="#i-camera"/></svg>Scan room QR
+        </button>
+
+        <div class="seg" role="group" aria-label="Section">
+            {% for code, name in sections %}
+            <button type="button" class="seg-btn" data-section="{{ code }}">{{ name }}</button>
+            {% endfor %}
+        </div>
+
+        <div class="seg" role="group" aria-label="Floor">
+            {% for code, name in levels %}
+            <button type="button" class="seg-btn" data-level="{{ code }}">{{ name }}</button>
+            {% endfor %}
+        </div>
+
+        <span id="status-warning" class="warn-chip" role="status" hidden>Room status unavailable</span>
+
+        <ul class="legend" aria-label="Legend">
+            <li><i class="dot ok"></i>OK</li>
+            <li><i class="dot warn"></i>Attention</li>
+            <li><i class="dot bad"></i>Urgent</li>
+            <li><i class="dot stale"></i>Check overdue</li>
+        </ul>
+
+        <button type="button" id="fs-btn" class="icon-btn" title="Toggle full screen" aria-label="Toggle full screen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3" /></svg>
+        </button>
+    </header>
+
+    <div id="plan" class="plan" aria-live="polite"></div>
+
+    <dialog id="room-modal" class="modal" aria-labelledby="modal-title">
+        <div class="modal-head">
+            <div>
+                <h2 id="modal-title">Room</h2>
+                <p id="modal-occupant" class="muted" hidden></p>
+            </div>
+            <span id="modal-badge" class="badge"></span>
+            <button type="button" id="modal-close" class="icon-btn" aria-label="Close">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+        </div>
+
+        <p class="muted">Last condition check: <span id="modal-last">-</span> <span id="modal-last-by"></span> &middot; Last inspection: <span id="modal-insp">-</span> <span id="modal-insp-by"></span></p>
+
+        <p id="modal-error" class="form-error" role="alert" hidden></p>
+        <div class="room-overview">
+            <div class="room-details">
+                <section class="detail-section">
+                    <h3>Maintenance</h3>
+                    <div id="tab-tickets" class="detail-content"></div>
+                </section>
+                <section class="detail-section">
+                    <h3>Inventory &amp; condition</h3>
+                    <div id="tab-inventory" class="detail-content"></div>
+                </section>
+                <section class="detail-section">
+                    <h3>Inspection</h3>
+                    <div id="tab-inspection" class="detail-content"></div>
+                </section>
+            </div>
+            {% if session.get('role') == 'ADMIN' %}
+            <aside class="room-qr">
+                <h3>Room QR code</h3>
+                <div class="qr-box">
+                    <img id="modal-qr" alt="" width="180" height="180" hidden>
+                    <p id="qr-loading" class="muted">Loading QR code...</p>
+                    <p id="qr-error" class="form-error" role="status" hidden>QR code could not be loaded.</p>
+                    <p class="muted">Scan to open this room on a phone.</p>
+                </div>
+                <div class="qr-actions">
+                    <a id="qr-dl-png" class="btn" href="#" download>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>PNG
+                    </a>
+                    <a id="qr-dl-svg" class="btn" href="#" download>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>SVG
+                    </a>
+                    <a id="qr-label" class="btn" href="#" target="_blank" rel="noopener">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" /></svg>Print
+                    </a>
+                </div>
+            </aside>
+            {% endif %}
+        </div>
+
+        <div class="modal-actions">
+            {% if can_check %}
+            <a id="act-check" class="btn primary" data-url="{{ url_for('checks.check_form', code='__ROOM__', type='condition') }}" href="#">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>Start condition check
+            </a>
+            <a id="act-inspect" class="btn primary" data-url="{{ url_for('checks.check_form', code='__ROOM__', type='inspection') }}" href="#">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>Start inspection
+            </a>
+            {% endif %}
+            <a id="act-report" class="btn" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13.1a2 2 0 0 0-3.4 0z" /></svg>Report a problem
+            </a>
+            {% if session.get('role') == 'ADMIN' %}
+            <a id="act-edit-room" class="icon-btn modal-edit-room" data-url="{{ url_for('admin.edit_room', code='__ROOM__') }}" href="#" aria-label="Edit room and inventory">
+                <svg aria-hidden="true"><use href="#i-edit"/></svg>
+            </a>
+            {% endif %}
+        </div>
+    </dialog>
+
+    <dialog id="qr-scanner-modal" class="modal qr-scanner-modal" aria-labelledby="qr-scanner-title">
+        <div class="modal-head">
+            <h2 id="qr-scanner-title">Scan a room QR code</h2>
+            <button type="button" id="qr-scanner-close" class="icon-btn" aria-label="Close QR scanner">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+        </div>
+        <p id="qr-scanner-status" class="muted" role="status">Scan with the camera, take a QR photo, or enter the room code. Live camera access requires HTTPS.</p>
+        <video id="qr-scanner-video" class="qr-scanner-video" playsinline muted hidden></video>
+        <div class="qr-scanner-actions">
+            <button type="button" class="btn primary" id="qr-camera-start"><svg aria-hidden="true"><use href="#i-camera"/></svg>Start camera</button>
+            <button type="button" class="btn" id="qr-camera-stop" hidden>Stop camera</button>
+        </div>
+        <form method="post" action="{{ url_for('rooms.scan_qr') }}" enctype="multipart/form-data" class="qr-image-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field" for="qr-image">
+                <span>Take or choose a QR photo</span>
+                <input id="qr-image" type="file" name="qr_image" accept="image/png,image/jpeg,image/webp" capture="environment" required>
+            </label>
+            <button type="submit" class="btn">Scan photo</button>
+        </form>
+        <form id="qr-room-form" class="qr-room-form">
+            <label class="field" for="qr-room-code">
+                <span>Enter room code instead</span>
+                <div class="qr-room-input">
+                    <input id="qr-room-code" name="room" type="text" maxlength="30" autocomplete="off" placeholder="e.g. 48 or KITCHEN" required>
+                    <button class="btn" type="submit">Open room</button>
+                </div>
+            </label>
+        </form>
+    </dialog>
+</div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js', v=4) }}"></script>
+{% endblock %}

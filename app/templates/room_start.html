@@ -1,0 +1,26 @@
+{% extends 'layout.html' %}
+{% block title %}{{ room.name or ('Room ' ~ room.code) }} | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page room-choice-page">
+    <dialog open class="room-choice-modal" id="room-choice-modal" aria-labelledby="room-choice-title" aria-modal="true">
+        <p class="eyebrow">{{ room.section_name }} &middot; {{ room.level_name }}</p>
+        <h1 id="room-choice-title">{{ room.name or ('Room ' ~ room.code) }}</h1>
+        <div class="room-choice-actions">
+            <a class="btn primary" href="{{ url_for('checks.check_form', code=room.code, type='inspection') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>
+                <span><strong>Inspection</strong></span>
+            </a>
+            <a class="btn primary" href="{{ url_for('checks.check_form', code=room.code, type='condition') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4" /></svg>
+                <span><strong>Condition check</strong></span>
+            </a>
+        </div>
+        <a class="room-choice-back back-link" href="{{ url_for('dashboard.index') }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to dashboard</a>
+    </dialog>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='JS/room_start.js') }}"></script>
+{% endblock %}

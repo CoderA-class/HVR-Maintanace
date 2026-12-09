@@ -1,0 +1,63 @@
+{% extends 'layout.html' %}
+{% block title %}My dashboard | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page user-home">
+    <header class="page-heading">
+        <h1>Welcome, {{ session.get('full_name') or session.get('username') }}</h1>
+    </header>
+
+    <section class="card room-scan-card">
+        <h2>Start a room check</h2>
+        <p class="muted">Scan the QR code in the room. Sign in if asked, then choose Inspection or Condition check.</p>
+        <a class="btn" href="{{ url_for('account.home', tab='activity') }}">View my activity</a>
+    </section>
+
+    <section class="admin-section">
+        <div class="section-heading">
+            <div><h2>My recent checks</h2></div>
+            <a href="{{ url_for('account.home', tab='activity') }}">View all logs</a>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Room</th><th>Type</th><th>Completed</th><th>Report</th></tr></thead>
+                <tbody>
+                {% for check in recent_checks %}
+                    <tr>
+                        <td>{{ check.room_name or ('Room ' ~ check.room_code) }}</td>
+                        <td>{{ 'Inspection' if check.check_type == 'INSPECTION' else 'Condition check' }}</td>
+                        <td>{{ check.submitted_at.strftime('%Y-%m-%d %H:%M') }} UTC</td>
+                        <td><a href="{{ url_for('checks.check_report', check_id=check.check_id) }}">View / download PDF</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="4" class="empty">You have not submitted any checks yet. Scan a room QR code to begin.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="admin-section">
+        <div class="section-heading">
+            <div><h2>Recent activity</h2></div>
+            <a href="{{ url_for('account.home', tab='activity') }}">Open activity log</a>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Activity</th><th>Details</th><th>Time (UTC)</th></tr></thead>
+                <tbody>
+                {% for row in activity %}
+                    <tr>
+                        <td>{{ row.action.replace('_', ' ')|title }}</td>
+                        <td>{{ row.detail or row.entity or '—' }}</td>
+                        <td>{{ row.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="3" class="empty">No activity recorded yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

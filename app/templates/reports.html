@@ -1,0 +1,91 @@
+{% extends 'layout.html' %}
+{% block title %}Reports | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page reports-page">
+    <header class="page-heading">
+        <p class="eyebrow">Admin workspace</p>
+        <h1>Reports</h1>
+    </header>
+
+    <form method="get" action="{{ url_for('exports.index') }}" class="toolbar report-filters">
+        <label class="field inline">
+            <span>From</span>
+            <input type="date" name="from" value="{{ start.strftime('%Y-%m-%d') if start else '' }}">
+        </label>
+        <label class="field inline">
+            <span>To</span>
+            <input type="date" name="to" value="{{ end.strftime('%Y-%m-%d') if end else '' }}">
+        </label>
+        <label class="field inline">
+            <span>Room</span>
+            <select name="room">
+                <option value="">All rooms</option>
+                {% for room in rooms %}
+                <option value="{{ room.code }}" {% if room_code == room.code %}selected{% endif %}>{{ room.code }}{% if room.name %} — {{ room.name }}{% endif %}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field inline">
+            <span>Record type</span>
+            <select name="type">
+                {% for code, label in report_types.items() %}
+                <option value="{{ code }}" {% if record_type == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field inline">
+            <span>Status</span>
+            <select name="status">
+                <option value="">All statuses</option>
+                {% for code, label in [('SUBMITTED', 'Submitted'), ('OPEN', 'Open'), ('IN_PROGRESS', 'In progress'), ('DONE', 'Done')] %}
+                <option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="report-filter-actions">
+            <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-check"/></svg>Apply filters</button>
+            <a class="btn" href="{{ url_for('exports.index') }}">Clear</a>
+        </div>
+    </form>
+
+    <div class="report-results-heading">
+        <div><h2>Records <span class="result-count">{{ records|length }}</span></h2></div>
+        <form method="get" action="{{ url_for('exports.download_records', fmt='csv') }}">
+            <input type="hidden" name="from" value="{{ start.strftime('%Y-%m-%d') if start else '' }}">
+            <input type="hidden" name="to" value="{{ end.strftime('%Y-%m-%d') if end else '' }}">
+            <input type="hidden" name="room" value="{{ room_code }}">
+            <input type="hidden" name="type" value="{{ record_type }}">
+            <input type="hidden" name="status" value="{{ status }}">
+            <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-download"/></svg>Export filtered records (CSV)</button>
+        </form>
+    </div>
+
+    <div class="table-wrap reports-table-wrap">
+        <table class="table reports-table">
+            <thead><tr><th>Date (UTC)</th><th>Type</th><th>Room</th><th>Person / account</th><th>Summary</th><th>Status</th><th>Record</th></tr></thead>
+            <tbody>
+            {% for record in records %}
+                <tr>
+                    <td>{{ record.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ report_types[record.record_type] }}</td>
+                    <td>{{ record.room }}</td>
+                    <td>{{ record.person or record.submitted_by or '—' }}</td>
+                    <td>{{ record.summary or '—' }}</td>
+                    <td><span class="badge {{ 'ok' if record.status == 'Submitted' or record.status == 'DONE' else ('warn' if record.status == 'IN_PROGRESS' else 'bad') }}">{{ record.status.replace('_', ' ')|title }}</span></td>
+                    <td>
+                        {% if record.record_type == 'TICKET' %}
+                        <a href="{{ url_for('maintenance.list_tickets', show=record.status) }}">Problem report #{{ record.record_id }}</a>
+                        {% else %}
+                        <a href="{{ url_for('checks.check_report', check_id=record.record_id) }}">View check #{{ record.record_id }}</a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="7" class="empty">No records match these filters.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

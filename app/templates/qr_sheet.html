@@ -1,0 +1,46 @@
+{% extends 'layout.html' %}
+{% block title %}QR codes | HVR Maintenance{% endblock %}
+
+{% block page_head %}
+<style>
+@media print {
+    .sidebar, .topbar, .no-print, .flashes { display: none !important; }
+    .shell-main { margin: 0; }
+    .qr-grid { gap: 8mm; }
+    .qr-tile { break-inside: avoid; border: 1px solid #000; }
+}
+</style>
+{% endblock %}
+
+{% block page %}
+<div class="page">
+    <header class="page-heading no-print">
+        <h1>Room QR codes</h1>
+        <p class="muted">Each code opens its room on a phone. Print this page and stick a label on every door, or download them all.
+            Phones must be able to reach the server: set <code>APP_BASE_URL</code> in <code>.env</code> to the server's network address.</p>
+    </header>
+
+    <div class="actions no-print">
+        <a class="btn primary" href="{{ url_for('rooms.qr_zip') }}" download>Download all (ZIP of PNGs)</a>
+        <button type="button" class="btn" onclick="window.print()">Print all</button>
+    </div>
+
+    <div class="qr-grid">
+        {% for r in rooms %}
+        <figure class="qr-tile">
+            <img src="{{ url_for('rooms.qr_svg', code=r.code) }}" alt="QR code for room {{ r.code }}" width="150" height="150" loading="lazy">
+            <figcaption>
+                <strong>Room {{ r.code }}</strong>
+                <small>{{ r.section_name }} &middot; {{ r.level_name }}</small>
+                <span class="no-print">
+                    <a href="{{ url_for('rooms.qr_png', code=r.code, download=1) }}" download>PNG</a> &middot;
+                    <a href="{{ url_for('rooms.qr_svg', code=r.code, download=1) }}" download>SVG</a>
+                </span>
+            </figcaption>
+        </figure>
+        {% else %}
+        <p class="empty">No rooms yet.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

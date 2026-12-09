@@ -1,0 +1,51 @@
+{% extends 'layout.html' %}
+{% block title %}Maintenance | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page">
+    <header class="page-heading">
+        <h1>Maintenance</h1>
+    </header>
+
+    <div class="seg" role="group" aria-label="Filter tickets">
+        {% for key, text in [('active', 'Active'), ('DONE', 'Done'), ('all', 'All')] %}
+        <a class="seg-btn" href="{{ url_for('maintenance.list_tickets', show=key) }}" {% if show == key %}aria-pressed="true"{% endif %}>{{ text }}</a>
+        {% endfor %}
+    </div>
+
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr><th>Room</th><th>Problem</th><th>Status</th><th>Reported</th><th>By</th>{% if can_write %}<th>Update</th>{% endif %}</tr>
+            </thead>
+            <tbody>
+            {% for t in tickets %}
+                <tr>
+                    <td><a href="{{ url_for('rooms.room_link', code=t.room) }}"><strong>{{ t.room }}</strong></a></td>
+                    <td>{{ t.title }}{% if t.description %}<br><small class="muted">{{ t.description }}</small>{% endif %}</td>
+                    <td><span class="badge {{ TICKET_BADGE.get(t.status, 'stale') }}">{{ TICKET_LABELS.get(t.status, t.status) }}</span></td>
+                    <td>{{ t.created_at.strftime('%Y-%m-%d') if t.created_at else '-' }}</td>
+                    <td>{{ t.reported_by or '-' }}</td>
+                    {% if can_write %}
+                    <td>
+                        <form method="post" action="{{ url_for('maintenance.set_status', ticket_id=t.ticket_id) }}" class="inline-form">
+                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                            <input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+                            <label class="sr" for="st{{ t.ticket_id }}">Status for ticket {{ t.ticket_id }}</label>
+                            <select id="st{{ t.ticket_id }}" name="status">
+                                {% for s in statuses %}<option value="{{ s }}" {% if s == t.status %}selected{% endif %}>{{ TICKET_LABELS[s] }}</option>{% endfor %}
+                            </select>
+                            <button type="submit" class="btn small">Save</button>
+                            <button type="reset" class="btn small">Cancel</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+            {% else %}
+                <tr><td colspan="6" class="empty">No tickets here. Problems reported on a room or failed in an inspection show up in this list.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

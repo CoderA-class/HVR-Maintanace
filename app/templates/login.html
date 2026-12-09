@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block title %}Sign in | HVR Maintenance{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="login-wrap">
+    <form class="login-card" method="post" action="{{ url_for('auth.login') }}">
+        <h1>HVR Maintenance</h1>
+        <p class="login-sub">Sign in to continue to your dashboard or room check.</p>
+
+        {% if error %}
+        <p class="login-error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username"
+               autocapitalize="none" spellcheck="false" required autofocus>
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+        <button type="submit" class="login-btn">Sign in</button>
+    </form>
+</div>
+{% endblock %}

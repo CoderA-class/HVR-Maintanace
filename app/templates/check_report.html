@@ -1,0 +1,76 @@
+{% extends 'layout.html' %}
+{% block title %}{{ label }} report - {{ check.room_code }} | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page report-page">
+    <header class="page-heading report-toolbar">
+        <div>
+            <h1>{{ label }}</h1>
+            <p class="muted">Room {{ check.room_name or check.room_code }} &middot; Check #{{ check.check_id }}</p>
+        </div>
+        <div class="actions no-print">
+            <a class="btn primary" href="{{ url_for('checks.download_check_report', check_id=check.check_id) }}">Download PDF</a>
+            <button class="btn" type="button" onclick="window.print()">Print</button>
+            <a class="btn" href="{{ url_for('dashboard.index') if session.get('role') == 'ADMIN' else url_for('account.home', tab='activity') }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to {{ 'dashboard' if session.get('role') == 'ADMIN' else 'activity' }}</a>
+        </div>
+    </header>
+
+    <article class="card printable-report">
+        <div class="report-title">
+            <h1>HVR Maintenance</h1>
+            <p>{{ label }} report</p>
+        </div>
+        <dl class="report-meta">
+            <div><dt>Room</dt><dd>{{ check.room_name or ('Room ' ~ check.room_code) }} ({{ check.room_code }})</dd></div>
+            <div><dt>Section / floor</dt><dd>{{ check.section_name }} / {{ check.level_name }}</dd></div>
+            <div><dt>Submitted</dt><dd>{{ check.submitted_at.strftime('%Y-%m-%d %H:%M') }} UTC</dd></div>
+            <div><dt>{{ 'Staff' if check.check_type == 'INSPECTION' else 'Inspector' }}</dt><dd>{{ check.inspector_name or '—' }}</dd></div>
+            {% if check.witness_name %}<div><dt>{{ 'Student' if check.check_type == 'INSPECTION' else 'Second signatory' }}</dt><dd>{{ check.witness_name }}</dd></div>{% endif %}
+            {% if check.submitted_by_name %}<div><dt>Account</dt><dd>{{ check.submitted_by_name }}</dd></div>{% endif %}
+        </dl>
+
+        <h2>{{ 'Condition results' if check.check_type == 'CONDITION' else 'Inspection results' }}</h2>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr>{% if check.check_type == 'INSPECTION' %}<th>Category</th>{% endif %}<th>Item</th><th>Result</th><th>Comment</th></tr></thead>
+                <tbody>
+                {% for answer in answers %}
+                    <tr>{% if check.check_type == 'INSPECTION' %}<td>{{ answer.category }}</td>{% endif %}<td>{{ answer.item }}</td><td>{{ answer.result }}</td><td>{{ answer.note or '—' }}</td></tr>
+                {% else %}
+                    <tr><td colspan="{{ 4 if check.check_type == 'INSPECTION' else 3 }}" class="empty">No results recorded.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h2>Inventory</h2>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Item</th><th>Description</th><th>Expected</th><th>Counted</th><th>Comment</th></tr></thead>
+                <tbody>
+                {% for item in inventory %}
+                    <tr><td>{{ item.item }}</td><td>{{ item.description or '—' }}</td><td>{{ item.expected }}</td><td>{{ item.actual }}</td><td>{{ item.note or '—' }}</td></tr>
+                {% else %}
+                    <tr><td colspan="5" class="empty">No inventory was assigned to this room.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if check.notes %}<h2>Additional notes</h2><p>{{ check.notes }}</p>{% endif %}
+        <div class="report-signatures">
+            <div>
+                <h3>{{ 'Staff' if check.check_type == 'INSPECTION' else 'Inspector' }}: {{ check.inspector_name or '—' }}</h3>
+                {% if check.inspector_signature_data %}<img alt="{{ 'Staff' if check.check_type == 'INSPECTION' else 'Inspector' }} signature" src="data:image/png;base64,{{ check.inspector_signature_data }}">{% endif %}
+            </div>
+            {% if check.witness_name %}
+            <div>
+                <h3>{{ 'Student' if check.check_type == 'INSPECTION' else 'Second signatory' }}: {{ check.witness_name }}</h3>
+                {% if check.witness_signature_data %}<img alt="{{ 'Student' if check.check_type == 'INSPECTION' else 'Second signatory' }} signature" src="data:image/png;base64,{{ check.witness_signature_data }}">{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        <p class="report-footer">Generated from HVR Maintenance &middot; Check #{{ check.check_id }}</p>
+    </article>
+</div>
+{% endblock %}

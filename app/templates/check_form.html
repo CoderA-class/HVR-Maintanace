@@ -1,0 +1,201 @@
+{% extends 'layout.html' %}
+{% block title %}{{ label }} - Room {{ room.code }} | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page">
+    <p class="crumbs"><a class="back-link" href="{{ url_for('dashboard.index', room=room.code) }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to room</a></p>
+    <header class="page-heading">
+        <h1>{{ label }}: {{ room.name or ('Room ' ~ room.code) }}</h1>
+        <p class="muted">{{ room.section_name }} &middot; {{ room.level_name }} &middot; Period {{ period.label }}, due by {{ period.due }}
+            ({{ period.days_left }} day{{ '' if period.days_left == 1 else 's' }} left)</p>
+    </header>
+
+    <div class="seg" role="group" aria-label="Form type">
+        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='condition') }}" {% if kind == 'CONDITION' %}aria-pressed="true"{% endif %}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4" /></svg>Condition check
+        </a>
+        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='inspection') }}" {% if kind == 'INSPECTION' %}aria-pressed="true"{% endif %}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>Inspection
+        </a>
+    </div>
+
+    {% if done_at %}
+    <p class="notice">A {{ label|lower }} was already submitted on {{ done_at.strftime('%Y-%m-%d') }} for this period. Submitting again records an extra {{ label|lower }}.</p>
+    {% endif %}
+    {% if errors %}<p class="form-error" role="alert">{{ errors }}</p>{% endif %}
+
+    <form method="post" class="stack check-form" data-signature-form>
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="type" value="{{ kind_key }}">
+
+        {% if kind == 'CONDITION' %}
+        <section class="card">
+            <h2>How is each item?</h2>
+            {% for it in items %}
+            {% set v = form.get('cond_' ~ it.id, '') %}
+            <fieldset class="check-item condition-item">
+                <legend>{{ it.name }}</legend>
+                <div class="chips condition-choices">
+                    {% for s in states %}
+                    {% set tone = 'good' if 'good' in s.name|lower else ('poor' if 'poor' in s.name|lower or 'damaged' in s.name|lower else 'attention') %}
+                    <label class="choice condition-choice {{ tone }}">
+                        <input type="radio" name="cond_{{ it.id }}" value="{{ s.id }}" {% if v|string == s.id|string %}checked{% endif %} required>
+                        <span class="choice-icon" aria-hidden="true">
+                            {% if tone == 'good' %}<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
+                            {% elif tone == 'poor' %}<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" /></svg>
+                            {% else %}<svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L14 3.9a2 2 0 0 0-3.4 0z" /></svg>{% endif %}
+                        </span>
+                        <span>{{ s.name }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            {% else %}
+            <p class="empty">No condition items are set up yet. Add rows to <code>dbo.condition_items</code>.</p>
+            {% endfor %}
+        </section>
+
+        {% else %}
+        {% for category, group in groups %}
+        <section class="card">
+            <h2>{{ category }}</h2>
+            {% for it in group %}
+            {% set v = form.get('insp_' ~ it.id, '') %}
+            <fieldset class="check-item insp inspection-item">
+                <legend>{{ it.name }}</legend>
+                <div class="chips">
+                    {% for val, text in [('PASS', 'Pass'), ('FAIL', 'Fail'), ('NA', 'Not applicable')] %}
+                    <label class="choice inspection-choice {{ val|lower }}">
+                        <input type="radio" name="insp_{{ it.id }}" value="{{ val }}" {% if v == val %}checked{% endif %} required>
+                        <span class="choice-icon" aria-hidden="true">
+                            {% if val == 'PASS' %}<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
+                            {% elif val == 'FAIL' %}<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" /></svg>
+                            {% else %}<svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>{% endif %}
+                        </span>
+                        <span>{{ text }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <label class="field inspection-note" {% if v != 'FAIL' %}hidden{% endif %}>
+                    <span>Describe the issue (optional)</span>
+                    <input type="text" name="note_{{ it.id }}" maxlength="500" placeholder="Add a note about the issue"
+                           aria-label="Note for {{ it.name }}" value="{{ form.get('note_' ~ it.id, '') }}">
+                </label>
+            </fieldset>
+            {% endfor %}
+        </section>
+        {% else %}
+        <p class="empty">No inspection items are set up yet. Run migration 001 or add rows to <code>dbo.inspection_items</code>.</p>
+        {% endfor %}
+        <p class="muted">Every line marked Fail creates a maintenance ticket automatically.</p>
+        {% endif %}
+
+        <section class="card">
+            <h2>Room inventory</h2>
+            {% for inv in inventory %}
+            {% set present = form.get('inv_present_' ~ inv.id, '') %}
+            <fieldset class="check-item inventory-check-item">
+                <legend>{{ inv.name }} <small class="muted">Expected: {{ inv.expected }}</small></legend>
+                {% if inv.description %}<p class="muted">{{ inv.description }}</p>{% endif %}
+                <div class="chips inventory-presence">
+                    {% for val, text in [('YES', 'Yes, present'), ('NO', 'No, missing')] %}
+                    <label class="choice {{ 'good' if val == 'YES' else 'poor' }}">
+                        <input type="radio" name="inv_present_{{ inv.id }}" value="{{ val }}"
+                               {% if present == val %}checked{% endif %} required>
+                        <span>{{ text }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <label class="field inventory-count" {% if present != 'YES' %}hidden{% endif %}>
+                    <span>Total items counted</span>
+                    <div class="quantity-control">
+                        <button class="quantity-step" type="button" data-step="-1" data-target="inv_{{ inv.id }}" aria-label="Decrease {{ inv.name }} count">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+                        </button>
+                        <input id="inv_{{ inv.id }}" name="inv_{{ inv.id }}" type="number" inputmode="numeric" min="1" max="99999" step="1"
+                               value="{{ form.get('inv_' ~ inv.id, '') }}" {% if present == 'YES' %}required{% endif %}>
+                        <button class="quantity-step" type="button" data-step="1" data-target="inv_{{ inv.id }}" aria-label="Increase {{ inv.name }} count">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7h14" /></svg>
+                        </button>
+                    </div>
+                </label>
+                <label class="field">
+                    <span>Comment for {{ inv.name }} (optional)</span>
+                    <input type="text" name="inv_note_{{ inv.id }}" maxlength="500"
+                           value="{{ form.get('inv_note_' ~ inv.id, '') }}" placeholder="Condition, missing parts, or other details">
+                </label>
+            </fieldset>
+            {% else %}
+            <p class="empty">No inventory is assigned to this room.
+                {% if session.get('role') == 'ADMIN' %}
+                <a href="{{ url_for('admin.edit_room', code=room.code) }}">Manage this room's inventory</a>
+                {% else %}Ask an administrator to assign its expected inventory.{% endif %}</p>
+            {% endfor %}
+        </section>
+
+        <section class="card signature-section">
+            <h2>{{ 'Staff sign-off' if kind == 'INSPECTION' else 'Inspector sign-off' }}</h2>
+            <div class="form-grid">
+                <label class="field">
+                    <span>{{ 'Staff name' if kind == 'INSPECTION' else 'Inspector name' }}</span>
+                    <input name="inspector_name" maxlength="100" required value="{{ form.get('inspector_name', '') }}" autocomplete="name">
+                </label>
+                <label class="field">
+                    <span>Date (generated automatically)</span>
+                    <input type="text" value="{{ today }}" readonly aria-readonly="true">
+                </label>
+            </div>
+            <div class="field signature-field">
+                <span>{{ 'Staff signature' if kind == 'INSPECTION' else 'Inspector signature' }}</span>
+                <canvas class="signature-pad" data-signature-pad="inspector_signature" tabindex="0" aria-label="{{ 'Draw staff signature' if kind == 'INSPECTION' else 'Draw inspector signature' }}"></canvas>
+                <small class="muted signature-hint">Draw here using a mouse, finger, or stylus.</small>
+                <input type="hidden" name="inspector_signature" data-signature-value="inspector_signature" value="{{ form.get('inspector_signature', '') }}">
+                <button class="btn small signature-clear" type="button" data-signature-clear="inspector_signature">Clear signature</button>
+            </div>
+            {% if kind == 'CONDITION' %}
+            <hr>
+            <h3>Room representative / second sign-off</h3>
+            {% else %}
+            <hr>
+            <h3>Student sign-off</h3>
+            {% endif %}
+            <label class="field">
+                <span>{{ 'Student name' if kind == 'INSPECTION' else 'Second signatory name' }}</span>
+                <input name="witness_name" maxlength="100" required value="{{ form.get('witness_name', '') }}">
+            </label>
+            <div class="field signature-field">
+                <span>{{ 'Student signature' if kind == 'INSPECTION' else 'Second signatory signature' }}</span>
+                <canvas class="signature-pad" data-signature-pad="witness_signature" tabindex="0" aria-label="{{ 'Draw student signature' if kind == 'INSPECTION' else 'Draw second signatory signature' }}"></canvas>
+                <small class="muted signature-hint">Draw here using a mouse, finger, or stylus.</small>
+                <input type="hidden" name="witness_signature" data-signature-value="witness_signature" value="{{ form.get('witness_signature', '') }}">
+                <button class="btn small signature-clear" type="button" data-signature-clear="witness_signature">Clear signature</button>
+            </div>
+        </section>
+
+        <label class="field">
+            <span>Notes (optional)</span>
+            <textarea name="notes" rows="3" maxlength="1000">{{ form.get('notes', '') }}</textarea>
+        </label>
+
+        <div class="check-submit">
+            <div class="check-progress">
+                <span id="check-progress-label">Complete the required items</span>
+                <progress id="check-progress" value="0" max="1" aria-label="Form completion"></progress>
+            </div>
+            <div class="actions">
+                <button type="submit" class="btn primary">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>Save {{ label|lower }}
+                </button>
+                <a class="btn" href="{{ url_for('dashboard.index', room=room.code) }}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>Cancel
+                </a>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ url_for('static', filename='JS/signature_pad.js', v=3) }}"></script>
+<script src="{{ url_for('static', filename='JS/check_form.js', v=3) }}"></script>
+{% endblock %}

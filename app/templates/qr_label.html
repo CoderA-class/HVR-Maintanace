@@ -1,0 +1,31 @@
+{% extends 'layout.html' %}
+{% block title %}QR label - Room {{ room.code }} | HVR Maintenance{% endblock %}
+
+{% block page_head %}
+<style>
+.label-card { width: 90mm; margin: 24px auto; padding: 8mm; border: 2px solid #000; text-align: center; background: #fff; color: #000; }
+.label-card img { width: 70mm; height: 70mm; display: block; margin: 0 auto 4mm; }
+.label-card h1 { margin: 0; font-size: 28pt; }
+.label-card p { margin: 2mm 0 0; font-size: 11pt; }
+@media print {
+    .sidebar, .topbar, .no-print, .flashes { display: none !important; }
+    .label-card { margin: 0; }
+}
+</style>
+{% endblock %}
+
+{% block page %}
+<div class="page">
+    <div class="actions no-print">
+        <button type="button" class="btn primary" onclick="window.print()">Print label</button>
+        <a class="btn" href="{{ url_for('rooms.qr_png', code=room.code, download=1) }}" download>Download PNG</a>
+        <a class="btn" href="{{ url_for('rooms.qr_svg', code=room.code, download=1) }}" download>Download SVG</a>
+    </div>
+    <div class="label-card">
+        <img src="{{ url_for('rooms.qr_svg', code=room.code) }}" alt="QR code for room {{ room.code }}">
+        <h1>Room {{ room.code }}</h1>
+        <p>{{ room.section_name }} &middot; {{ room.level_name }}</p>
+        <p>Scan to report a problem or start a check</p>
+    </div>
+</div>
+{% endblock %}
