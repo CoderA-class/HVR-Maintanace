@@ -3,12 +3,13 @@
 {% block title %}Dashboard | HVR Maintenance{% endblock %}
 
 {% block page_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v=4) }}">
 {% endblock %}
 
 {% block page %}
 <div class="dash"
      data-svg-base="{{ url_for('static', filename='floorplans/') }}"
+     data-kitchen-svg-url="{{ url_for('static', filename='kitchen.svg') }}"
      data-floors='{{ floor_map|tojson }}'
      data-detail-url="{{ url_for('dashboard.room_detail', room='__ROOM__') }}"
      {% if session.get('role') == 'ADMIN' %}data-edit-room-url="{{ url_for('admin.edit_room', code='__ROOM__') }}"{% endif %}
@@ -21,25 +22,7 @@
             <h1 class="dash-title">Room status</h1>
             <span class="dash-caption">Select a room on the map to view details and actions</span>
         </div>
-
-        <button type="button" class="btn scanner-open" id="open-qr-scanner">
-            <svg aria-hidden="true"><use href="#i-camera"/></svg>Scan room QR
-        </button>
-
-        <div class="seg" role="group" aria-label="Section">
-            {% for code, name in sections %}
-            <button type="button" class="seg-btn" data-section="{{ code }}">{{ name }}</button>
-            {% endfor %}
-        </div>
-
-        <div class="seg" role="group" aria-label="Floor">
-            {% for code, name in levels %}
-            <button type="button" class="seg-btn" data-level="{{ code }}">{{ name }}</button>
-            {% endfor %}
-        </div>
-
         <span id="status-warning" class="warn-chip" role="status" hidden>Room status unavailable</span>
-
         <ul class="legend" aria-label="Legend">
             <li><i class="dot ok"></i>OK</li>
             <li><i class="dot warn"></i>Attention</li>
@@ -47,12 +30,157 @@
             <li><i class="dot stale"></i>Check overdue</li>
         </ul>
 
-        <button type="button" id="fs-btn" class="icon-btn" title="Toggle full screen" aria-label="Toggle full screen">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3" /></svg>
-        </button>
     </header>
 
-    <div id="plan" class="plan" aria-live="polite"></div>
+    <section id="check-session-notices" class="check-session-notices" aria-label="Checks in progress" hidden>
+        <div class="check-session-heading">
+            <span class="check-session-icon"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
+            <div>
+                <h2>Work in progress</h2>
+                <p class="muted">Pick up where you left off.</p>
+            </div>
+        </div>
+        <div id="check-session-list" class="check-session-list"></div>
+    </section>
+
+    <div class="dash-workspace{% if session.get('role') == 'ADMIN' %} admin-dashboard{% endif %}">
+        <section class="plan-card" aria-label="Room floorplan">
+            <div class="plan-toolbar">
+                <div>
+                    <h2>Floorplan</h2>
+                    <span class="muted">Choose an area, section and floor</span>
+                </div>
+                <div class="plan-controls">
+                    <div class="floorplan-area-tabs" role="tablist" aria-label="Floorplan area">
+                        <button id="floor-tab-school" type="button" role="tab" class="floorplan-area-tab"
+                                data-area="school" aria-selected="true" aria-controls="plan" tabindex="0">
+                            Seuns en dogters
+                        </button>
+                        <button id="floor-tab-kitchen" type="button" role="tab" class="floorplan-area-tab"
+                                data-area="kitchen" aria-selected="false" aria-controls="plan" tabindex="-1">
+                            Kitchen
+                        </button>
+                    </div>
+                    <label class="plan-floor-picker" data-school-controls for="school-floor-select">
+                        <span>Floor</span>
+                        <select id="school-floor-select">
+                            {% for floor in floors %}
+                            <option value="{{ floor.section_code }}|{{ floor.level_code }}">
+                                {{ floor.section_name }} · {{ floor.level_name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </div>
+            <div id="plan" class="plan" role="tabpanel" aria-labelledby="floor-tab-school"
+                 aria-live="polite" tabindex="0"></div>
+        </section>
+
+        {% if session.get('role') == 'ADMIN' %}
+        <aside class="dashboard-summary" aria-label="Administration summary">
+            <section class="dashboard-activity" aria-labelledby="check-activity-title">
+                <div class="dashboard-card-heading">
+                    <div>
+                        <h2 id="check-activity-title">Checks completed</h2>
+                        <p>Monthly activity</p>
+                    </div>
+                    <span class="dashboard-period">6 months</span>
+                </div>
+                <div class="dashboard-stats">
+                    <div class="dashboard-stat">
+                        <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-inspect"/></svg></span>
+                        <span><strong>{{ stats.inspections }}</strong><small>Inspections · all time</small></span>
+                    </div>
+                    <div class="dashboard-stat">
+                        <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-clipboard-check"/></svg></span>
+                        <span><strong>{{ stats.condition_checks }}</strong><small>Condition checks · all time</small></span>
+                    </div>
+                </div>
+                <div class="checks-chart-legend" aria-hidden="true">
+                    <span><i class="chart-key inspection"></i>Inspections</span>
+                    <span><i class="chart-key condition"></i>Condition checks</span>
+                </div>
+                <div class="checks-chart" role="img" aria-label="{{ monthly_checks_description }}">
+                    {% for month in monthly_checks %}
+                    <div class="checks-chart-month" aria-hidden="true">
+                        <div class="checks-chart-bars">
+                            <span class="checks-chart-bar inspection" style="--bar-height: {{ month.inspection_height }}%"
+                                  title="{{ month.inspections }} inspections"></span>
+                            <span class="checks-chart-bar condition" style="--bar-height: {{ month.condition_height }}%"
+                                  title="{{ month.condition_checks }} condition checks"></span>
+                        </div>
+                        <span class="checks-chart-label">{{ month.label }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            <a class="maintenance-summary" href="{{ url_for('maintenance.list_tickets') }}">
+                <span class="maintenance-summary-heading">
+                    <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-wrench"/></svg></span>
+                    <span class="maintenance-summary-copy">
+                        <strong>Maintenance queue</strong>
+                        <small>{{ stats.open_maintenance }} active requests</small>
+                    </span>
+                    <svg class="maintenance-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+                </span>
+                <span class="maintenance-breakdown" aria-hidden="true">
+                    <span class="maintenance-status">
+                        <span class="maintenance-status-label"><span>Open</span><strong>{{ stats.open_tickets }}</strong></span>
+                        <span class="maintenance-track"><span class="open" style="width: {{ stats.open_percent }}%"></span></span>
+                    </span>
+                    <span class="maintenance-status">
+                        <span class="maintenance-status-label"><span>In progress</span><strong>{{ stats.in_progress_tickets }}</strong></span>
+                        <span class="maintenance-track"><span class="in-progress" style="width: {{ stats.in_progress_percent }}%"></span></span>
+                    </span>
+                </span>
+            </a>
+            <section class="recent-reports" aria-labelledby="recent-reports-title">
+                <div class="recent-reports-heading">
+                    <div>
+                        <h2 id="recent-reports-title">Latest reports <span class="recent-reports-count">{{ recent_reports|length }}</span></h2>
+                        <span class="muted">Most recent activity</span>
+                    </div>
+                    <a class="btn small recent-reports-view-all" href="{{ url_for('exports.index') }}"
+                       aria-label="View all reports" title="View all reports">
+                        View all<svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                    </a>
+                </div>
+                <div class="recent-report-list">
+                    {% for report in recent_reports %}
+                    <article class="recent-report-card">
+                        <div class="recent-report-topline">
+                            <span class="recent-report-type">
+                                <svg aria-hidden="true"><use href="{{ '#i-wrench' if report.report_type == 'TICKET' else ('#i-inspect' if report.report_type == 'INSPECTION' else '#i-clipboard-check') }}"/></svg>
+                                {{ 'Maintenance' if report.report_type == 'TICKET' else ('Inspection' if report.report_type == 'INSPECTION' else 'Condition check') }}
+                            </span>
+                            <time datetime="{{ report.submitted_at.isoformat() }}">{{ report.submitted_at.strftime('%b %d') }}</time>
+                        </div>
+                        <p class="recent-report-summary">{{ report.summary }}</p>
+                        <div class="recent-report-footer">
+                            <span>Room {{ report.room }}{% if report.person %} · {{ report.person }}{% endif %}</span>
+                            <span class="badge {{ 'ok' if report.status in ['SUBMITTED', 'DONE'] else ('warn' if report.status == 'IN_PROGRESS' else 'bad') }}">
+                                {{ 'Completed' if report.status == 'SUBMITTED' else report.status.replace('_', ' ')|title }}
+                            </span>
+                        </div>
+                        {% if report.report_type == 'TICKET' %}
+                        <a class="recent-report-link" href="{{ url_for('maintenance.list_tickets', show=report.status) }}" aria-label="View maintenance report for room {{ report.room }}">
+                            <svg class="recent-report-view-icon" aria-hidden="true"><use href="#i-eye"/></svg>
+                        </a>
+                        {% else %}
+                        <a class="recent-report-link" href="{{ url_for('checks.check_report', check_id=report.record_id) }}" aria-label="View {{ report.report_type|lower }} report for room {{ report.room }}">
+                            <svg class="recent-report-view-icon" aria-hidden="true"><use href="#i-eye"/></svg>
+                        </a>
+                        {% endif %}
+                    </article>
+                    {% else %}
+                    <p class="recent-reports-empty">No reports yet.</p>
+                    {% endfor %}
+                </div>
+            </section>
+        </aside>
+        {% endif %}
+    </div>
 
     <dialog id="room-modal" class="modal" aria-labelledby="modal-title">
         <div class="modal-head">
@@ -84,82 +212,56 @@
                     <div id="tab-inspection" class="detail-content"></div>
                 </section>
             </div>
-            {% if session.get('role') == 'ADMIN' %}
-            <aside class="room-qr">
-                <h3>Room QR code</h3>
-                <div class="qr-box">
-                    <img id="modal-qr" alt="" width="180" height="180" hidden>
-                    <p id="qr-loading" class="muted">Loading QR code...</p>
-                    <p id="qr-error" class="form-error" role="status" hidden>QR code could not be loaded.</p>
-                    <p class="muted">Scan to open this room on a phone.</p>
-                </div>
-                <div class="qr-actions">
-                    <a id="qr-dl-png" class="btn" href="#" download>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>PNG
+            <aside class="room-action-panel">
+                <section class="room-qr">
+                    <h3>Room QR code</h3>
+                    <div class="qr-box">
+                        <img id="modal-qr" alt="" width="180" height="180" hidden>
+                        <p id="qr-loading" class="muted">Loading QR code...</p>
+                        <p id="qr-error" class="form-error" role="status" hidden>QR code could not be loaded.</p>
+                        <p class="muted">Scan to open this room on a phone.</p>
+                    </div>
+                    <div class="qr-actions" role="group" aria-label="QR code actions">
+                        <a id="qr-dl-png" class="icon-btn" href="#" download
+                           aria-label="Download QR code as PNG" title="Download PNG">
+                            <svg aria-hidden="true"><use href="#i-download"/></svg>
+                        </a>
+                        <a id="qr-label" class="icon-btn" href="#" target="_blank" rel="noopener"
+                           aria-label="Print room QR label" title="Print label">
+                            <svg aria-hidden="true"><use href="#i-printer"/></svg>
+                        </a>
+                    </div>
+                </section>
+                <div class="modal-actions" role="group" aria-label="Room actions">
+                    {% if can_check %}
+                    <a id="act-check" class="icon-btn room-action-button condition-action"
+                       data-url="{{ url_for('checks.check_form', code='__ROOM__', type='condition') }}" href="#"
+                       aria-label="Start condition check" title="Start condition check">
+                        <svg aria-hidden="true"><use href="#i-clipboard-check"/></svg>
                     </a>
-                    <a id="qr-dl-svg" class="btn" href="#" download>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>SVG
+                    <a id="act-inspect" class="icon-btn room-action-button inspection-action"
+                       data-url="{{ url_for('checks.check_form', code='__ROOM__', type='inspection') }}" href="#"
+                       aria-label="Start inspection" title="Start inspection">
+                        <svg aria-hidden="true"><use href="#i-inspect"/></svg>
                     </a>
-                    <a id="qr-label" class="btn" href="#" target="_blank" rel="noopener">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" /></svg>Print
+                    {% endif %}
+                    <a id="act-report" class="icon-btn room-action-button" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#"
+                       aria-label="Report a problem" title="Report a problem">
+                        <svg aria-hidden="true"><use href="#i-alert"/></svg>
                     </a>
+                    {% if session.get('role') == 'ADMIN' %}
+                    <a id="act-edit-room" class="icon-btn room-action-button modal-edit-room"
+                       data-url="{{ url_for('admin.edit_room', code='__ROOM__') }}" href="#"
+                       aria-label="Edit room and inventory" title="Edit room and inventory">
+                        <svg aria-hidden="true"><use href="#i-edit"/></svg>
+                    </a>
+                    {% endif %}
                 </div>
             </aside>
-            {% endif %}
-        </div>
-
-        <div class="modal-actions">
-            {% if can_check %}
-            <a id="act-check" class="btn primary" data-url="{{ url_for('checks.check_form', code='__ROOM__', type='condition') }}" href="#">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>Start condition check
-            </a>
-            <a id="act-inspect" class="btn primary" data-url="{{ url_for('checks.check_form', code='__ROOM__', type='inspection') }}" href="#">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>Start inspection
-            </a>
-            {% endif %}
-            <a id="act-report" class="btn" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13.1a2 2 0 0 0-3.4 0z" /></svg>Report a problem
-            </a>
-            {% if session.get('role') == 'ADMIN' %}
-            <a id="act-edit-room" class="icon-btn modal-edit-room" data-url="{{ url_for('admin.edit_room', code='__ROOM__') }}" href="#" aria-label="Edit room and inventory">
-                <svg aria-hidden="true"><use href="#i-edit"/></svg>
-            </a>
-            {% endif %}
         </div>
     </dialog>
 
-    <dialog id="qr-scanner-modal" class="modal qr-scanner-modal" aria-labelledby="qr-scanner-title">
-        <div class="modal-head">
-            <h2 id="qr-scanner-title">Scan a room QR code</h2>
-            <button type="button" id="qr-scanner-close" class="icon-btn" aria-label="Close QR scanner">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-            </button>
-        </div>
-        <p id="qr-scanner-status" class="muted" role="status">Scan with the camera, take a QR photo, or enter the room code. Live camera access requires HTTPS.</p>
-        <video id="qr-scanner-video" class="qr-scanner-video" playsinline muted hidden></video>
-        <div class="qr-scanner-actions">
-            <button type="button" class="btn primary" id="qr-camera-start"><svg aria-hidden="true"><use href="#i-camera"/></svg>Start camera</button>
-            <button type="button" class="btn" id="qr-camera-stop" hidden>Stop camera</button>
-        </div>
-        <form method="post" action="{{ url_for('rooms.scan_qr') }}" enctype="multipart/form-data" class="qr-image-form">
-            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-            <label class="field" for="qr-image">
-                <span>Take or choose a QR photo</span>
-                <input id="qr-image" type="file" name="qr_image" accept="image/png,image/jpeg,image/webp" capture="environment" required>
-            </label>
-            <button type="submit" class="btn">Scan photo</button>
-        </form>
-        <form id="qr-room-form" class="qr-room-form">
-            <label class="field" for="qr-room-code">
-                <span>Enter room code instead</span>
-                <div class="qr-room-input">
-                    <input id="qr-room-code" name="room" type="text" maxlength="30" autocomplete="off" placeholder="e.g. 48 or KITCHEN" required>
-                    <button class="btn" type="submit">Open room</button>
-                </div>
-            </label>
-        </form>
-    </dialog>
 </div>
 
-<script src="{{ url_for('static', filename='js/dashboard.js', v=4) }}"></script>
+<script src="{{ url_for('static', filename='JS/dashboard.js', v=8) }}"></script>
 {% endblock %}

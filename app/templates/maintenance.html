@@ -1,10 +1,24 @@
 {% extends 'layout.html' %}
+{# One small POST form per action: label says what will happen, icon reinforces it. #}
+{% macro ticket_btn(t, status, label, icon, tone) %}
+<form method="post" action="{{ url_for('maintenance.set_status', ticket_id=t.ticket_id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+    <input type="hidden" name="status" value="{{ status }}">
+    <button type="submit" class="btn small {{ tone }}" aria-label="{{ label }}: ticket {{ t.ticket_id }} in room {{ t.room }}">
+        <svg aria-hidden="true"><use href="#i-{{ icon }}"/></svg>{{ label }}
+    </button>
+</form>
+{% endmacro %}
+
 {% block title %}Maintenance | HVR Maintenance{% endblock %}
 
 {% block page %}
 <div class="page">
     <header class="page-heading">
+        <p class="eyebrow">Admin workspace</p>
         <h1>Maintenance</h1>
+        <p class="muted">Problems reported by staff, plus every failed inspection line. Move each ticket forward as work happens.</p>
     </header>
 
     <div class="seg" role="group" aria-label="Filter tickets">
@@ -16,28 +30,30 @@
     <div class="table-wrap">
         <table class="table">
             <thead>
-                <tr><th>Room</th><th>Problem</th><th>Status</th><th>Reported</th><th>By</th>{% if can_write %}<th>Update</th>{% endif %}</tr>
+                <tr><th>Room</th><th>Problem</th><th>Status</th><th>Reported</th><th>By</th>{% if can_write %}<th>Next step</th>{% endif %}</tr>
             </thead>
             <tbody>
             {% for t in tickets %}
                 <tr>
-                    <td><a href="{{ url_for('rooms.room_link', code=t.room) }}"><strong>{{ t.room }}</strong></a></td>
+                    <td><a href="{{ url_for('rooms.room_link', code=t.room) }}" title="Open room {{ t.room }}"><strong>{{ t.room }}</strong></a></td>
                     <td>{{ t.title }}{% if t.description %}<br><small class="muted">{{ t.description }}</small>{% endif %}</td>
                     <td><span class="badge {{ TICKET_BADGE.get(t.status, 'stale') }}">{{ TICKET_LABELS.get(t.status, t.status) }}</span></td>
-                    <td>{{ t.created_at.strftime('%Y-%m-%d') if t.created_at else '-' }}</td>
+                    <td>{{ t.created_at.strftime('%Y-%m-%d') if t.created_at else '-' }}{% if t.resolved_at %}<br><small class="muted">Resolved {{ t.resolved_at.strftime('%Y-%m-%d') }}</small>{% endif %}</td>
                     <td>{{ t.reported_by or '-' }}</td>
                     {% if can_write %}
                     <td>
-                        <form method="post" action="{{ url_for('maintenance.set_status', ticket_id=t.ticket_id) }}" class="inline-form">
-                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-                            <input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
-                            <label class="sr" for="st{{ t.ticket_id }}">Status for ticket {{ t.ticket_id }}</label>
-                            <select id="st{{ t.ticket_id }}" name="status">
-                                {% for s in statuses %}<option value="{{ s }}" {% if s == t.status %}selected{% endif %}>{{ TICKET_LABELS[s] }}</option>{% endfor %}
-                            </select>
-                            <button type="submit" class="btn small">Save</button>
-                            <button type="reset" class="btn small">Cancel</button>
-                        </form>
+                        {# Buttons depend on the ticket's current status, so the only choices shown are the sensible ones. #}
+                        <div class="ticket-actions">
+                        {% if t.status == 'OPEN' %}
+                            {{ ticket_btn(t, 'IN_PROGRESS', 'Start work', 'play', '') }}
+                            {{ ticket_btn(t, 'DONE', 'Mark done', 'check-circle', 'success') }}
+                        {% elif t.status == 'IN_PROGRESS' %}
+                            {{ ticket_btn(t, 'DONE', 'Mark done', 'check-circle', 'success') }}
+                            {{ ticket_btn(t, 'OPEN', 'Pause', 'undo', '') }}
+                        {% else %}
+                            {{ ticket_btn(t, 'OPEN', 'Reopen', 'undo', '') }}
+                        {% endif %}
+                        </div>
                     </td>
                     {% endif %}
                 </tr>

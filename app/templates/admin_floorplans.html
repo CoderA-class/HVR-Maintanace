@@ -1,124 +1,52 @@
 {% extends 'layout.html' %}
-{% block title %}Manage floors &amp; rooms | HVR Maintenance{% endblock %}
+{% block title %}Manage rooms | HVR Maintenance{% endblock %}
 
 {% block page %}
-<div class="page">
-    <header class="page-heading">
-        <p class="eyebrow">Admin workspace</p>
-        <h1>Rooms &amp; floorplans</h1>
+<div class="page room-admin-page">
+    <header class="page-heading room-admin-heading">
+        <div>
+            <p class="eyebrow">Admin workspace</p>
+            <h1>Manage rooms</h1>
+        </div>
     </header>
 
-    <nav class="admin-tabs" role="tablist" aria-label="Room management sections">
-        <button id="tab-rooms" type="button" role="tab" aria-selected="true" aria-controls="panel-rooms" data-admin-tab="rooms">
-            <svg aria-hidden="true"><use href="#i-home"/></svg>Rooms
-        </button>
-        <button id="tab-floorplans" type="button" role="tab" aria-selected="false" aria-controls="panel-floorplans" tabindex="-1" data-admin-tab="floorplans">
-            <svg aria-hidden="true"><use href="#i-map"/></svg>Floorplans
-        </button>
+    <nav class="room-category-tabs" role="tablist" aria-label="Room categories">
+        <button type="button" role="tab" aria-selected="true" data-room-category="rooms">Rooms</button>
+        <button type="button" role="tab" aria-selected="false" data-room-category="bathroom">Bathrooms</button>
+        <button type="button" role="tab" aria-selected="false" data-room-category="kitchen">Kitchen</button>
     </nav>
 
-    <section class="admin-tab-panel" id="panel-rooms" role="tabpanel" aria-labelledby="tab-rooms" data-admin-panel="rooms">
-        <div class="section-heading">
-            <div>
-                <h2>Room setup</h2>
+    <div class="room-card-grid" id="room-card-grid">
+        {% for room in rooms %}
+        {% set searchable = ((room.code or '') ~ ' ' ~ (room.name or ''))|lower %}
+        {% set category = 'kitchen' if 'kitchen' in searchable else ('bathroom' if ('bath' in searchable or 'toilet' in searchable or 'badkamer' in searchable) else 'rooms') %}
+        <article class="managed-room-card" data-room-category="{{ category }}">
+            <div class="managed-room-main">
+                <span class="managed-room-icon" aria-hidden="true">
+                    <svg><use href="{% if category == 'kitchen' %}#i-tools{% elif category == 'bathroom' %}#i-bathroom{% else %}#i-home{% endif %}"/></svg>
+                </span>
+                <div class="managed-room-title">
+                    <h2>{{ room.name or ('Room ' ~ room.code) }}</h2>
+                    <span class="room-number">Room {{ room.code }}</span>
+                </div>
+                <a class="icon-btn room-edit-button" href="{{ url_for('admin.edit_room', code=room.code) }}"
+                   aria-label="Edit {{ room.name or ('room ' ~ room.code) }}" title="Edit room">
+                    <svg aria-hidden="true"><use href="#i-edit"/></svg>
+                </a>
             </div>
-        </div>
-        <div class="table-wrap room-management-table">
-            <table class="table">
-                <thead><tr><th>Room</th><th>Assigned occupant</th><th>Section</th><th>Floor</th><th><span class="sr">Actions</span></th></tr></thead>
-                <tbody>
-                {% for room in rooms %}
-                    <tr>
-                        <td><strong>{{ room.name or ('Room ' ~ room.code) }}</strong><br><small class="muted">Floorplan ID: {{ room.code }}</small></td>
-                        <td>{{ room.occupant_name or '&mdash;'|safe }}</td>
-                        <td>{{ room.section_name }}</td>
-                        <td>{{ room.level_name }}</td>
-                        <td class="row-actions">
-                            <a class="btn small primary" href="{{ url_for('admin.edit_room', code=room.code) }}">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16z" /></svg>Edit room
-                            </a>
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="5" class="empty">No rooms are active yet. Upload a floorplan to add rooms.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-
-    <section class="admin-tab-panel" id="panel-floorplans" role="tabpanel" aria-labelledby="tab-floorplans" data-admin-panel="floorplans" hidden>
-    <section class="card admin-upload" id="floorplans">
-        <div class="section-heading">
-            <span class="section-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v6h14v-6" /></svg>
-            </span>
-            <div>
-                <h2>Add or update a floorplan</h2>
-                <p class="muted">Use an existing section and floor code to update that floor. Existing room records and history are preserved; new room codes are added.</p>
+            <div class="managed-room-meta">
+                <span class="room-meta-label">People in room</span>
+                <strong>{{ room.occupant_name or 'No assigned occupants' }}</strong>
             </div>
-        </div>
-        <form method="post" enctype="multipart/form-data" class="admin-floor-form">
-            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-            <label class="field">
-                <span>Section</span>
-                <select name="section_id" required>
-                    <option value="">Choose a section</option>
-                    {% for section in sections %}
-                    <option value="{{ section.section_id }}">{{ section.name }}</option>
-                    {% endfor %}
-                </select>
-            </label>
-            <label class="field">
-                <span>Floor code</span>
-                <input type="text" name="level_code" maxlength="20" pattern="[a-z0-9][a-z0-9_-]*" required placeholder="e.g. annex">
-                <small class="muted">Use an existing floor code to add rooms there, or enter a new code. Lowercase letters, numbers, hyphens, or underscores.</small>
-            </label>
-            <label class="field">
-                <span>Floor name</span>
-                <input type="text" name="level_name" maxlength="50" required placeholder="e.g. Annex floor">
-            </label>
-            <label class="field">
-                <span>Floorplan SVG <small class="muted">(max 2 MB)</small></span>
-                <input type="file" name="floorplan" accept=".svg,image/svg+xml" required>
-            </label>
-            <div class="upload-guidance">
-                <strong>Before uploading</strong>
-                <span>Use an SVG with path/text/group shapes. Each room needs a unique <code>data-room="CODE"</code> and a path shape; add <code>data-name="Room name"</code> to set its display name. The shared Kitchen is one room shown on both lower-floor plans; keep its <code>data-room="KITCHEN"</code> and <code>data-name="Kitchen"</code> on both plans when updating them. Codes are limited to letters, numbers, hyphens, underscores, and periods. Scripts and unsupported SVG elements are rejected.</span>
+            <div class="managed-room-location">
+                <svg aria-hidden="true"><use href="#i-map"/></svg>
+                <span>{{ room.section_name }} <span aria-hidden="true">·</span> {{ room.level_name }}</span>
             </div>
-            <div class="actions form-actions">
-                <button type="submit" class="btn primary">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v6h14v-6" /></svg>Upload floorplan &amp; sync rooms
-                </button>
-                <button type="reset" class="btn">Cancel</button>
-            </div>
-        </form>
-    </section>
-
-    <section class="admin-section">
-        <div class="section-heading">
-            <div>
-                <h2>Existing floors</h2>
-            </div>
-        </div>
-        <div class="table-wrap floor-list-table">
-            <table class="table">
-                <thead><tr><th>Floor</th><th>Section</th><th>Floorplan key</th><th>Active rooms</th></tr></thead>
-                <tbody>
-                {% for floor in floors %}
-                    <tr>
-                        <td><strong>{{ floor.level_name }}</strong></td>
-                        <td>{{ floor.section_name }}</td>
-                        <td><code>{{ floor.svg_key }}.svg</code></td>
-                        <td>{{ floor.room_count }}</td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="4" class="empty">No floors are configured yet.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-    </section>
+        </article>
+        {% else %}
+        <p class="empty room-empty">No active rooms found.</p>
+        {% endfor %}
+    </div>
+    <p class="empty room-empty" id="room-category-empty" hidden>No rooms in this category.</p>
 </div>
 {% endblock %}

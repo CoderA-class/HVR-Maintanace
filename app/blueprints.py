@@ -1,6 +1,6 @@
-import pyodbc
 from flask import Flask, jsonify, render_template, request, session
 
+from app.db import DB_ERROR_TYPES
 from app.routes.admin import admin
 from app.routes.account import account
 from app.helpers import STATUS_LABELS, TICKET_BADGE, TICKET_LABELS, WRITE_ROLES
@@ -50,9 +50,16 @@ def register_blueprints(app: Flask) -> None:
 
     @app.errorhandler(413)
     def _413(e):
-        return _error(413, "Upload too large", "Floorplan files must be 2 MB or smaller.")
+        return _error(413, "Upload too large", "The uploaded files exceed the request size limit.")
 
-    @app.errorhandler(pyodbc.Error)
+    @app.errorhandler(500)
+    def _500(e):
+        app.logger.exception("unhandled application error")
+        return _error(500, "Something went wrong", "An unexpected error occurred. Please try again.")
+
     def _db(e):
         app.logger.exception("database error")
         return _error(503, "Database unavailable", "The database could not be reached. Please try again in a moment.")
+
+    for db_error in DB_ERROR_TYPES:
+        app.register_error_handler(db_error, _db)

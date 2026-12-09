@@ -1,10 +1,56 @@
 import os
-from contextlib import closing, contextmanager
+import re
+from contextlib import contextmanager
+from functools import lru_cache
 
-import pyodbc
+import psycopg
+try:
+    import pyodbc
+except ImportError:  # Supabase-only deployment
+    pyodbc = None
+import sqlglot
 from dotenv import load_dotenv
+from sqlglot.errors import SqlglotError
 
 load_dotenv()
+
+_DATEADD = re.compile(
+    r"DATEADD\s*\(\s*(?P<unit>DAY|MONTH|MINUTE)\s*,\s*"
+    r"(?P<amount>\?|[-+]?\d+)\s*,\s*"
+    r"(?P<base>SYSUTCDATETIME\s*\(\s*\)|\?|[\w.]+)\s*\)",
+    re.IGNORECASE,
+)
+_MAXRECURSION = re.compile(r"\s+OPTION\s*\(\s*MAXRECURSION\s+\d+\s*\)", re.IGNORECASE)
+_SYSUTCDATETIME = re.compile(r"\bSYSUTCDATETIME\s*\(\s*\)", re.IGNORECASE)
+_CURRENT_MONTH_START = re.compile(
+    r"DATEFROMPARTS\s*\(\s*YEAR\s*\(\s*SYSUTCDATETIME\s*\(\s*\)\s*\)\s*,\s*"
+    r"MONTH\s*\(\s*SYSUTCDATETIME\s*\(\s*\)\s*\)\s*,\s*1\s*\)",
+    re.IGNORECASE,
+)
+_TOP_OUTPUT = re.compile(r"\bRETURNING\s+INSERTED\.", re.IGNORECASE)
+
+
+class DatabaseConfigurationError(RuntimeError):
+    pass
+
+
+class DatabaseDialectError(RuntimeError):
+    pass
+
+
+DB_ERROR_TYPES = tuple(t for t in (
+    getattr(pyodbc, "Error", None), psycopg.Error, DatabaseConfigurationError) if t)
+DB_INTEGRITY_ERROR_TYPES = tuple(t for t in (
+    getattr(pyodbc, "IntegrityError", None), psycopg.IntegrityError) if t)
+
+
+def database_backend() -> str:
+    backend = os.getenv("DATABASE_BACKEND", "mssql").strip().lower()
+    if backend not in {"mssql", "supabase"}:
+        raise DatabaseConfigurationError(
+            "DATABASE_BACKEND must be either 'mssql' or 'supabase'."
+        )
+    return backend
 
 
 def _odbc_value(value: str) -> str:
@@ -23,11 +69,44 @@ def _env_bool(name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be a boolean value")
 
 
-def get_connection(timeout: int | None = None) -> pyodbc.Connection:
+def get_connection(timeout: int | None = None, *, backend: str | None = None):
+    backend = backend or database_backend()
+    timeout_variable = "SUPABASE_DB_TIMEOUT" if backend == "supabase" else "MSSQL_TIMEOUT"
+    connection_timeout = (
+        timeout if timeout is not None else int(os.getenv(timeout_variable, "30"))
+    )
+    if connection_timeout <= 0:
+        raise ValueError("Connection timeout must be a positive integer")
+
+    if backend == "supabase":
+        connection_string = os.getenv("SUPABASE_DB_URL", "").strip()
+        if not connection_string:
+            raise DatabaseConfigurationError(
+                "SUPABASE_DB_URL must be set when DATABASE_BACKEND='supabase'."
+            )
+        if not connection_string.lower().startswith(("postgresql://", "postgres://")):
+            raise DatabaseConfigurationError(
+                "SUPABASE_DB_URL must be a PostgreSQL connection URI."
+            )
+        return psycopg.connect(
+            connection_string,
+            connect_timeout=connection_timeout,
+            sslmode="require",
+            prepare_threshold=None,
+        )
+    if backend != "mssql":
+        raise DatabaseConfigurationError(
+            "The database backend must be either 'mssql' or 'supabase'."
+        )
+
+    if pyodbc is None:
+        raise DatabaseConfigurationError("pyodbc is not installed; use DATABASE_BACKEND=supabase.")
     server = os.getenv("MSSQL_SERVER")
     database = os.getenv("MSSQL_DATABASE")
     if not server or not database:
-        raise RuntimeError("MSSQL_SERVER and MSSQL_DATABASE must be configured")
+        raise DatabaseConfigurationError(
+            "MSSQL_SERVER and MSSQL_DATABASE must be configured"
+        )
 
     driver = os.getenv("MSSQL_DRIVER", "ODBC Driver 18 for SQL Server")
     trusted_connection = _env_bool("MSSQL_TRUSTED_CONNECTION", True)
@@ -35,12 +114,6 @@ def get_connection(timeout: int | None = None) -> pyodbc.Connection:
     trust_server_certificate = _env_bool(
         "MSSQL_TRUST_SERVER_CERTIFICATE", False
     )
-    connection_timeout = (
-        timeout if timeout is not None else int(os.getenv("MSSQL_TIMEOUT", "30"))
-    )
-    if connection_timeout <= 0:
-        raise ValueError("Connection timeout must be a positive integer")
-
     parts = [
         f"DRIVER={_odbc_value(driver)}",
         f"SERVER={_odbc_value(server)}",
@@ -52,7 +125,7 @@ def get_connection(timeout: int | None = None) -> pyodbc.Connection:
         username = os.getenv("MSSQL_USERNAME")
         password = os.getenv("MSSQL_PASSWORD")
         if not username or not password:
-            raise RuntimeError(
+            raise DatabaseConfigurationError(
                 "MSSQL_USERNAME and MSSQL_PASSWORD are required when "
                 "MSSQL_TRUSTED_CONNECTION is disabled"
             )
@@ -72,18 +145,126 @@ def get_connection(timeout: int | None = None) -> pyodbc.Connection:
     return pyodbc.connect(";".join(parts), timeout=connection_timeout)
 
 
+def _replace_question_marks(sql: str) -> str:
+    output = []
+    quote = None
+    index = 0
+    while index < len(sql):
+        char = sql[index]
+        if quote:
+            output.append(char)
+            if char == quote:
+                if index + 1 < len(sql) and sql[index + 1] == quote:
+                    output.append(sql[index + 1])
+                    index += 1
+                else:
+                    quote = None
+        elif char in {"'", '"'}:
+            quote = char
+            output.append(char)
+        elif char == "?":
+            output.append("%s")
+        else:
+            output.append(char)
+        index += 1
+    return "".join(output)
+
+
+@lru_cache(maxsize=512)
+def translate_sql_for_supabase(sql: str) -> str:
+    recursive_month_series = (
+        "month_series as" in sql.lower() and "from month_series" in sql.lower()
+    )
+    statement = _DATEADD.sub(
+        lambda match: (
+            f"({match.group('base')} + ({match.group('amount')}) "
+            f"* INTERVAL '1 {match.group('unit').lower()}')"
+        ),
+        sql,
+    )
+    statement = _CURRENT_MONTH_START.sub(
+        "DATE_TRUNC('month', SYSUTCDATETIME())",
+        statement,
+    )
+    statement = _SYSUTCDATETIME.sub("timezone('UTC', CURRENT_TIMESTAMP)", statement)
+    statement = _MAXRECURSION.sub("", statement)
+    statement = statement.lstrip(";\r\n\t ")
+    try:
+        translated = sqlglot.transpile(
+            statement,
+            read="tsql",
+            write="postgres",
+            unsupported_level="RAISE",
+        )
+    except SqlglotError as exc:
+        raise DatabaseDialectError(
+            "A query could not be translated from SQL Server to PostgreSQL."
+        ) from exc
+    if len(translated) != 1:
+        raise DatabaseDialectError("Expected one SQL statement for a database call.")
+    result = _TOP_OUTPUT.sub("RETURNING ", _replace_question_marks(translated[0]))
+    if recursive_month_series:
+        # SQL Server infers recursive CTEs; PostgreSQL requires the keyword.
+        result = re.sub(
+            r"^\s*WITH\b",
+            "WITH RECURSIVE",
+            result,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+    return result
+
+
+class _Cursor:
+    def __init__(self, cursor, backend: str):
+        self._cursor = cursor
+        self._backend = backend
+
+    def execute(self, sql: str, *parameters):
+        if self._backend == "supabase":
+            sql = translate_sql_for_supabase(sql)
+            if len(parameters) == 1 and isinstance(parameters[0], (tuple, list, dict)):
+                bound = parameters[0]
+            elif parameters:
+                bound = parameters
+            else:
+                bound = None
+            if bound is None:
+                self._cursor.execute(sql)
+            else:
+                self._cursor.execute(sql, bound)
+        elif parameters:
+            self._cursor.execute(sql, *parameters)
+        else:
+            self._cursor.execute(sql)
+        return self
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+
 def _rows(cursor) -> list[dict]:
     if cursor.description is None:
         return []
-    cols = [c[0] for c in cursor.description]
+    cols = [
+        column.name if hasattr(column, "name") else column[0]
+        for column in cursor.description
+    ]
     return [dict(zip(cols, row)) for row in cursor.fetchall()]
 
 
 def query_all(sql: str, params: tuple = ()) -> list[dict]:
-    with closing(get_connection()) as conn:
-        cur = conn.cursor()
+    backend = database_backend()
+    conn = get_connection()
+    try:
+        cur = _Cursor(conn.cursor(), backend)
         cur.execute(sql, params)
         return _rows(cur)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 def query_one(sql: str, params: tuple = ()) -> dict | None:
@@ -92,32 +273,44 @@ def query_one(sql: str, params: tuple = ()) -> dict | None:
 
 
 def execute(sql: str, params: tuple = ()) -> int:
-    with closing(get_connection()) as conn:
-        cur = conn.cursor()
+    backend = database_backend()
+    conn = get_connection()
+    try:
+        cur = _Cursor(conn.cursor(), backend)
         cur.execute(sql, params)
         count = cur.rowcount
         conn.commit()
         return count
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 @contextmanager
 def transaction():
-    """One connection, several statements, all-or-nothing.
-
-        with transaction() as cur:
-            cur.execute("INSERT ... OUTPUT INSERTED.check_id VALUES (?)", (x,))
-            new_id = cur.fetchone()[0]
-            cur.execute("INSERT ...", (new_id,))
-
-    Commits when the block ends, rolls back if it raises.
-    """
+    """Yield a cursor and commit the transaction only after the block succeeds."""
+    backend = database_backend()
     conn = get_connection()
     try:
-        cur = conn.cursor()
+        cur = _Cursor(conn.cursor(), backend)
         yield cur
         conn.commit()
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
-        conn.close()
+        try:
+            conn.close()
+        except Exception:
+            pass

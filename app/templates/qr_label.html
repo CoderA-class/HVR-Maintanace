@@ -8,7 +8,7 @@
 .label-card h1 { margin: 0; font-size: 28pt; }
 .label-card p { margin: 2mm 0 0; font-size: 11pt; }
 @media print {
-    .sidebar, .topbar, .no-print, .flashes { display: none !important; }
+    .sidebar, .topbar, .app-header, .no-print, .flashes { display: none !important; }
     .label-card { margin: 0; }
 }
 </style>
@@ -17,7 +17,7 @@
 {% block page %}
 <div class="page">
     <div class="actions no-print">
-        <button type="button" class="btn primary" onclick="window.print()">Print label</button>
+        <button type="button" class="btn primary" onclick="window.print()"><svg aria-hidden="true"><use href="#i-printer"/></svg>Print label</button>
         <a class="btn" href="{{ url_for('rooms.qr_png', code=room.code, download=1) }}" download>Download PNG</a>
         <a class="btn" href="{{ url_for('rooms.qr_svg', code=room.code, download=1) }}" download>Download SVG</a>
     </div>

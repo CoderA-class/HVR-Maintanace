@@ -4,149 +4,20 @@
     const modal = document.getElementById('room-modal');
     const warning = document.getElementById('status-warning');
     const svgBase = dash.dataset.svgBase;
+    const kitchenSvgUrl = dash.dataset.kitchenSvgUrl;
     const editRoomUrl = dash.dataset.editRoomUrl || '';
+    const floorSelect = document.getElementById('school-floor-select');
+    const areaTabs = [...document.querySelectorAll('[data-area]')];
 
     const floorMap = JSON.parse(dash.dataset.floors);   // "section|level" -> svg key
     const state = {
-        section: document.querySelector('[data-section]').dataset.section,
-        level: document.querySelector('[data-level]').dataset.level,
+        area: 'school',
+        floor: floorSelect.value,
     };
     let statuses = {};
     let statusFailed = false;
     const svgCache = {};
     let hoverTimer;
-
-    // ---- in-app room QR scanner --------------------------------------
-    const scannerModal = document.getElementById('qr-scanner-modal');
-    const scannerVideo = document.getElementById('qr-scanner-video');
-    const scannerStatus = document.getElementById('qr-scanner-status');
-    const startCameraButton = document.getElementById('qr-camera-start');
-    const stopCameraButton = document.getElementById('qr-camera-stop');
-    let cameraStream = null;
-    let scanning = false;
-    let scanBusy = false;
-
-    function roomCodeFromQr(rawValue) {
-        const value = String(rawValue || '').trim();
-        const validCode = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$/;
-        if (validCode.test(value)) return value;
-        try {
-            const parsed = new URL(value, window.location.origin);
-            const match = parsed.pathname.match(/^\/room\/([^/]+)\/?$/);
-            if (!match) return null;
-            const code = decodeURIComponent(match[1]);
-            return validCode.test(code) ? code : null;
-        } catch {
-            return null;
-        }
-    }
-
-    function openScannedRoom(rawValue) {
-        const code = roomCodeFromQr(rawValue);
-        if (!code) {
-            scannerStatus.textContent = 'That QR code is not a valid room link. Try another code or enter the room code below.';
-            return false;
-        }
-        stopQrCamera();
-        window.location.assign(`/room/${encodeURIComponent(code)}`);
-        return true;
-    }
-
-    function stopQrCamera() {
-        scanning = false;
-        scanBusy = false;
-        if (cameraStream) {
-            cameraStream.getTracks().forEach(track => track.stop());
-            cameraStream = null;
-        }
-        if (scannerVideo) {
-            scannerVideo.pause();
-            scannerVideo.srcObject = null;
-            scannerVideo.hidden = true;
-        }
-        if (startCameraButton) startCameraButton.hidden = false;
-        if (stopCameraButton) stopCameraButton.hidden = true;
-    }
-
-    async function scanVideoFrame(detector) {
-        if (!scanning || !scannerVideo) return;
-        if (scannerVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !scanBusy) {
-            scanBusy = true;
-            try {
-                const results = await detector.detect(scannerVideo);
-                if (results.length) {
-                    openScannedRoom(results[0].rawValue);
-                    return;
-                }
-            } catch {
-                scannerStatus.textContent = 'Could not read the QR code. Hold it steady in the camera view.';
-            } finally {
-                scanBusy = false;
-            }
-        }
-        if (scanning) requestAnimationFrame(() => scanVideoFrame(detector));
-    }
-
-    startCameraButton?.addEventListener('click', async () => {
-        if (!('BarcodeDetector' in window)) {
-            scannerStatus.textContent = 'Live scanning is not supported by this browser. Take a QR photo below or enter the room code.';
-            return;
-        }
-        if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-            scannerStatus.textContent = 'Live camera access requires HTTPS. Take a QR photo below or enter the room code instead.';
-            return;
-        }
-        if (!navigator.mediaDevices?.getUserMedia) {
-            scannerStatus.textContent = 'Camera access is unavailable in this browser. Take a QR photo below or enter the room code.';
-            return;
-        }
-        try {
-            const detector = new BarcodeDetector({ formats: ['qr_code'] });
-            cameraStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: 'environment' } },
-                audio: false,
-            });
-            scannerVideo.srcObject = cameraStream;
-            scannerVideo.hidden = false;
-            await scannerVideo.play();
-            scanning = true;
-            startCameraButton.hidden = true;
-            stopCameraButton.hidden = false;
-            scannerStatus.textContent = 'Point the camera at the room QR code.';
-            requestAnimationFrame(() => scanVideoFrame(detector));
-        } catch (error) {
-            stopQrCamera();
-            if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
-                scannerStatus.textContent = 'Camera permission was denied. Allow it in browser settings, take a QR photo below, or enter the room code.';
-            } else {
-                scannerStatus.textContent = 'Could not start the camera. Take a QR photo below or enter the room code instead.';
-            }
-        }
-    });
-
-    stopCameraButton?.addEventListener('click', () => {
-        stopQrCamera();
-        scannerStatus.textContent = 'Camera stopped. You can enter the room code below.';
-    });
-    document.getElementById('open-qr-scanner')?.addEventListener('click', () => {
-        scannerStatus.textContent = 'Scan with the camera, take a QR photo, or enter the room code.';
-        scannerModal.showModal();
-    });
-    document.getElementById('qr-scanner-close')?.addEventListener('click', () => scannerModal.close());
-    scannerModal?.addEventListener('close', stopQrCamera);
-    scannerModal?.addEventListener('click', event => {
-        if (event.target === scannerModal) scannerModal.close();
-    });
-    document.getElementById('qr-room-form')?.addEventListener('submit', event => {
-        event.preventDefault();
-        const field = document.getElementById('qr-room-code');
-        if (!roomCodeFromQr(field.value)) {
-            scannerStatus.textContent = 'Enter a valid room code, such as 48 or KITCHEN.';
-            field.focus();
-            return;
-        }
-        openScannedRoom(field.value);
-    });
 
     const hoverEdit = editRoomUrl ? document.createElement('a') : null;
     if (hoverEdit) {
@@ -193,32 +64,42 @@
         }, 160);
     }
 
-    const floorKey = () => floorMap[`${state.section}|${state.level}`];
+    const floorKey = () => state.area === 'kitchen'
+        ? 'kitchen'
+        : floorMap[state.floor];
 
     // ---- floor toggle -------------------------------------------------
-    function syncButtons() {
-        const validLevels = [...document.querySelectorAll('[data-level]')].filter(button =>
-            floorMap[`${state.section}|${button.dataset.level}`]
-        );
-        document.querySelectorAll('[data-level]').forEach(button => {
-            const available = validLevels.includes(button);
-            button.hidden = !available;
-            button.disabled = !available;
+    function syncControls() {
+        const selectedTab = areaTabs.find(tab => tab.dataset.area === state.area);
+        document.querySelector('[data-school-controls]').hidden = state.area === 'kitchen';
+        areaTabs.forEach(tab => {
+            const selected = tab === selectedTab;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
         });
-        document.querySelectorAll('[data-section]').forEach(b =>
-            b.setAttribute('aria-pressed', b.dataset.section === state.section));
-        document.querySelectorAll('[data-level]').forEach(b =>
-            b.setAttribute('aria-pressed', b.dataset.level === state.level));
+        plan.setAttribute('aria-labelledby', selectedTab.id);
+        floorSelect.value = state.floor;
     }
 
     function readHash() {
-        const hit = Object.entries(floorMap).find(([, key]) => key === location.hash.slice(1));
-        if (hit) [state.section, state.level] = hit[0].split('|');
+        const key = location.hash.slice(1);
+        if (key === 'kitchen') {
+            state.area = 'kitchen';
+            return;
+        }
+        const hit = Object.entries(floorMap).find(([, floorKey]) => floorKey === key);
+        if (hit) {
+            state.area = 'school';
+            state.floor = hit[0];
+        }
     }
 
     async function loadSvg(key) {
         if (!svgCache[key]) {
-            const res = await fetch(`${svgBase}${key}.svg?v=${Date.now()}`);
+            const url = key === 'kitchen'
+                ? kitchenSvgUrl
+                : `${svgBase}${key}.svg?v=${Date.now()}`;
+            const res = await fetch(url);
             if (!res.ok) throw new Error('Floorplan not found: ' + key);
             svgCache[key] = await res.text();
         }
@@ -226,7 +107,7 @@
     }
 
     async function render() {
-        syncButtons();
+        syncControls();
         const key = floorKey();
         if (!key) { plan.textContent = 'No floorplan configured for this floor.'; return; }
         history.replaceState(null, '', location.pathname + '#' + key);   // also drops ?room=
@@ -283,19 +164,28 @@
         applyStatuses();
     }
 
-    document.querySelectorAll('[data-section]').forEach(b =>
-        b.addEventListener('click', () => {
-            state.section = b.dataset.section;
-            if (!floorMap[`${state.section}|${state.level}`]) {
-                const firstLevel = [...document.querySelectorAll('[data-level]')].find(level =>
-                    floorMap[`${state.section}|${level.dataset.level}`]
-                );
-                if (firstLevel) state.level = firstLevel.dataset.level;
-            }
+    areaTabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => {
+            state.area = tab.dataset.area;
             render();
-        }));
-    document.querySelectorAll('[data-level]').forEach(b =>
-        b.addEventListener('click', () => { state.level = b.dataset.level; render(); }));
+        });
+        tab.addEventListener('keydown', event => {
+            let nextIndex;
+            if (event.key === 'ArrowRight') nextIndex = (index + 1) % areaTabs.length;
+            else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + areaTabs.length) % areaTabs.length;
+            else if (event.key === 'Home') nextIndex = 0;
+            else if (event.key === 'End') nextIndex = areaTabs.length - 1;
+            else return;
+            event.preventDefault();
+            state.area = areaTabs[nextIndex].dataset.area;
+            areaTabs[nextIndex].focus();
+            render();
+        });
+    });
+    floorSelect.addEventListener('change', () => {
+        state.floor = floorSelect.value;
+        render();
+    });
 
     // ---- modal --------------------------------------------------------
     const LABELS = { ok: 'OK', warn: 'Attention', bad: 'Urgent', stale: 'Check overdue' };
@@ -368,8 +258,6 @@
             qr.src = dash.dataset.qrSvgUrl.replace('__ROOM__', encodeURIComponent(room));
             document.getElementById('qr-dl-png').href =
                 dash.dataset.qrPngUrl.replace('__ROOM__', encodeURIComponent(room));
-            document.getElementById('qr-dl-svg').href =
-                dash.dataset.qrSvgUrl.replace('__ROOM__', encodeURIComponent(room)) + '?download=1';
             document.getElementById('qr-label').href =
                 dash.dataset.qrLabelUrl.replace('__ROOM__', encodeURIComponent(room));
         }
@@ -434,12 +322,6 @@
     // click on the backdrop closes the modal
     modal.addEventListener('click', e => { if (e.target === modal) modal.close(); });
 
-    // ---- browser full screen -----------------------------------------
-    document.getElementById('fs-btn').addEventListener('click', () => {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else document.documentElement.requestFullscreen?.();
-    });
-
     window.addEventListener('hashchange', () => { readHash(); render(); });
 
     // ---- start-up: honours /dashboard?room=101 (QR codes, links after saving a form)
@@ -449,8 +331,13 @@
         if (wanted) {
             try {
                 const d = await fetchRoom(wanted);
-                state.section = d.section;
-                state.level = d.level;
+                const floor = `${d.section}|${d.level}`;
+                if (wanted.toUpperCase() === 'KITCHEN') {
+                    state.area = 'kitchen';
+                } else if (floorMap[floor]) {
+                    state.area = 'school';
+                    state.floor = floor;
+                }
             } catch { /* unknown room: just show the dashboard */ }
         }
         await loadStatuses();

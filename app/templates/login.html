@@ -3,13 +3,13 @@
 {% block title %}Sign in | HVR Maintenance{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css', v=2) }}">
 {% endblock %}
 
 {% block content %}
 <div class="login-wrap">
     <form class="login-card" method="post" action="{{ url_for('auth.login') }}">
-        <h1>HVR Maintenance</h1>
+        <h1 class="login-brand"><img src="{{ url_for('static', filename='logo.svg', v=1) }}" alt="HVR Maintenance"></h1>
         <p class="login-sub">Sign in to continue to your dashboard or room check.</p>
 
         {% if error %}

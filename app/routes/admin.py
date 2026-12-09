@@ -5,11 +5,11 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import pyodbc
+
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import generate_password_hash
 
-from app.db import query_all, query_one, transaction
+from app.db import DB_ERROR_TYPES, DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
 from app.helpers import audit
 from app.routes.auth import _csrf_ok, roles_required
 
@@ -17,7 +17,6 @@ admin = Blueprint("admin", __name__)
 
 MAX_FLOORPLAN_BYTES = 2 * 1024 * 1024
 MAX_FLOORPLAN_ROOMS = 250
-SHARED_ROOM_FLOORS = {"KITCHEN": {"dogters_bottom", "seuns_bottom"}}
 SVG_NS = "http://www.w3.org/2000/svg"
 SVG_TAGS = {"svg", "g", "path", "text"}
 SVG_CLASSES = {"floorplan", "fp-title", "fp-area", "fp-alabel", "fp-room", "fp-num", "fp-sub"}
@@ -156,12 +155,7 @@ def _admin_floorplans() -> tuple[list[dict], list[dict], list[dict]]:
         """
         SELECT f.floor_id, f.level_code, f.level_name, f.svg_key,
                s.name AS section_name,
-               COUNT(l.location_id) + CASE
-                   WHEN f.svg_key = 'seuns_bottom' AND EXISTS (
-                       SELECT 1 FROM dbo.locations shared_room
-                       WHERE shared_room.code = 'KITCHEN' AND shared_room.is_active = 1
-                   ) THEN 1 ELSE 0
-               END AS room_count
+               COUNT(l.location_id) AS room_count
         FROM dbo.floors f
         JOIN dbo.sections s ON s.section_id = f.section_id
         LEFT JOIN dbo.locations l ON l.floor_id = f.floor_id AND l.is_active = 1
@@ -216,7 +210,7 @@ def users():
     username = request.form.get("username", "").strip()
     full_name = request.form.get("full_name", "").strip()
     role_code = request.form.get("role", "").strip().upper()
-    is_active = request.form.get("is_active") == "1"
+    is_active = 1 if request.form.get("is_active") == "1" else 0
     password = request.form.get("password", "")
     password_confirm = request.form.get("password_confirm", "")
     form_user = {
@@ -230,8 +224,8 @@ def users():
     error = None
     if not USERNAME.fullmatch(username):
         error = "Username must be 3–50 characters using letters, numbers, periods, underscores, or hyphens."
-    elif not full_name or len(full_name) > 200:
-        error = "Enter a full name of up to 200 characters."
+    elif not full_name or len(full_name) > 100:
+        error = "Enter a full name of up to 100 characters."
     elif role is None:
         error = "Choose a valid account role."
     elif len(password) < MIN_PASSWORD_LENGTH:
@@ -240,7 +234,10 @@ def users():
         error = "Password must be 1024 characters or fewer."
     elif password != password_confirm:
         error = "The passwords do not match."
-    elif query_one("SELECT 1 AS found FROM dbo.users WHERE username = ?", (username,)):
+    elif query_one(
+        "SELECT 1 AS found FROM dbo.users WHERE LOWER(username) = LOWER(?)",
+        (username,),
+    ):
         error = "That username is already in use."
 
     if error:
@@ -260,7 +257,7 @@ def users():
                 role["role_id"],
                 is_active,
             )
-    except pyodbc.IntegrityError:
+    except DB_INTEGRITY_ERROR_TYPES:
         return _render_users(form_user, "That username is already in use.")
 
     audit("user_created", "user", f"Created {username} with role {role_code}")
@@ -292,7 +289,7 @@ def edit_user(user_id: int):
     username = request.form.get("username", "").strip()
     full_name = request.form.get("full_name", "").strip()
     role_code = request.form.get("role", "").strip().upper()
-    is_active = request.form.get("is_active") == "1"
+    is_active = 1 if request.form.get("is_active") == "1" else 0
     password = request.form.get("password", "")
     password_confirm = request.form.get("password_confirm", "")
     form_user = {
@@ -306,8 +303,8 @@ def edit_user(user_id: int):
     error = None
     if not USERNAME.fullmatch(username):
         error = "Username must be 3–50 characters using letters, numbers, periods, underscores, or hyphens."
-    elif not full_name or len(full_name) > 200:
-        error = "Enter a full name of up to 200 characters."
+    elif not full_name or len(full_name) > 100:
+        error = "Enter a full name of up to 100 characters."
     elif role is None:
         error = "Choose a valid account role."
     elif password and len(password) < MIN_PASSWORD_LENGTH:
@@ -317,7 +314,7 @@ def edit_user(user_id: int):
     elif password and password != password_confirm:
         error = "The passwords do not match."
     elif query_one(
-        "SELECT 1 AS found FROM dbo.users WHERE username = ? AND user_id <> ?",
+        "SELECT 1 AS found FROM dbo.users WHERE LOWER(username) = LOWER(?) AND user_id <> ?",
         (username, user_id),
     ):
         error = "That username is already in use."
@@ -387,7 +384,7 @@ def edit_user(user_id: int):
                     is_active,
                     user_id,
                 )
-    except pyodbc.IntegrityError:
+    except DB_INTEGRITY_ERROR_TYPES:
         return _render_users(form_user, "That username is already in use.")
     except ValueError as exc:
         return _render_users(form_user, str(exc))
@@ -530,7 +527,7 @@ def edit_room(code: str):
                         item_type_id,
                         expected_qty,
                     )
-            except pyodbc.IntegrityError:
+            except DB_INTEGRITY_ERROR_TYPES:
                 flash("The item could not be added because it is already assigned to this room.", "bad")
                 return redirect(url_for("admin.edit_room", code=code))
             audit("room_inventory_item_added", "location", f"{code}: item type {item_type_id}, expected {expected_qty}")
@@ -687,14 +684,6 @@ def floorplans():
             misplaced = []
             for row in conflicts:
                 if floor is None or row["floor_id"] != floor["floor_id"]:
-                    shared_floors = SHARED_ROOM_FLOORS.get(row["code"])
-                    if (
-                        shared_floors
-                        and svg_key in shared_floors
-                        and row["svg_key"] in shared_floors
-                        and room_names.get(row["code"]) == "Kitchen"
-                    ):
-                        continue
                     misplaced.append(row["code"])
                 elif row["code"] not in room_codes:
                     raise ValueError(
@@ -703,16 +692,8 @@ def floorplans():
             if misplaced:
                 codes = ", ".join(misplaced)
                 raise ValueError(f"These room codes already belong to another floor: {codes}. Room codes must be unique.")
-            existing_shared_codes = {
-                row["code"]
-                for row in conflicts
-                if row["code"] in SHARED_ROOM_FLOORS
-                and svg_key in SHARED_ROOM_FLOORS[row["code"]]
-                and row["svg_key"] in SHARED_ROOM_FLOORS[row["code"]]
-                and room_names.get(row["code"]) == "Kitchen"
-            }
             new_room_codes = sorted(
-                set(room_codes) - floor_room_codes - existing_shared_codes
+                set(room_codes) - floor_room_codes
             )
 
             static_dir = Path(current_app.root_path) / "static" / "floorplans"
@@ -831,10 +812,10 @@ def floorplans():
             return redirect(url_for("admin.floorplans"))
         except ValueError as exc:
             flash(str(exc), "bad")
-        except (OSError, UnicodeError) as exc:
+        except (OSError, UnicodeError):
             current_app.logger.exception("Floorplan upload could not be saved")
-            flash(f"Could not save the floorplan: {exc}", "bad")
-        except pyodbc.Error:
+            flash("Could not save the floorplan. Check file permissions and try again.", "bad")
+        except DB_ERROR_TYPES:
             current_app.logger.exception("Floorplan database update failed")
             flash("The floorplan could not be added because the database update failed.", "bad")
 

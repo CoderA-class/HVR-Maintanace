@@ -1,14 +1,35 @@
 import base64
 import io
 import re
+import uuid
 from xml.sax.saxutils import escape
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 
 from app.compliance import compliance_rows
-from app.db import query_all, query_one, transaction
+from app.db import DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
 from app.helpers import audit, get_room
 from app.periods import CONDITION, INSPECTION, LABELS, period, today_utc
+from app.services.check_image_service import (
+    CheckImageStorageError,
+    CheckImageValidationError,
+    delete_stored_check_images,
+    local_image_path,
+    prepare_check_images,
+    store_check_images,
+)
 from app.signatures import signature_bytes
 from app.routes.auth import _csrf_ok, login_required, roles_required
 
@@ -16,6 +37,36 @@ checks = Blueprint("checks", __name__)
 
 KINDS = {"condition": CONDITION, "inspection": INSPECTION}
 MAX_QTY = 100000
+
+
+def _submission_ids() -> tuple[str | None, str | None]:
+    sent_user_id = request.form.get("offline_user_id", "").strip()
+    if sent_user_id and sent_user_id != str(session.get("user_id")):
+        abort(403)
+
+    raw_submission_id = request.form.get("offline_submission_id", "").strip()
+    submission_id = None
+    if raw_submission_id:
+        try:
+            submission_id = str(uuid.UUID(raw_submission_id))
+        except ValueError:
+            abort(400)
+
+    raw_draft_id = request.form.get("offline_draft_id", "").strip()
+    try:
+        draft_id = str(uuid.UUID(raw_draft_id)) if raw_draft_id else None
+    except ValueError:
+        draft_id = None
+    return submission_id, draft_id
+
+
+def _discard_uploaded_images(images: list[dict]) -> None:
+    if not images:
+        return
+    try:
+        delete_stored_check_images(images)
+    except CheckImageStorageError:
+        current_app.logger.exception("Could not clean up check images after a failed submission")
 
 
 # ---------------------------------------------------------------- data
@@ -87,6 +138,25 @@ def check_form(code: str):
     kind = KINDS[kind_key]
     per = period(kind)
 
+    offline_id, draft_id = None, None
+    if request.method == "POST":
+        if not _csrf_ok():
+            abort(400)
+        offline_id, draft_id = _submission_ids()
+        if offline_id:
+            existing = query_one(
+                "SELECT check_id, submitted_by FROM dbo.checks WHERE offline_submission_id = ?",
+                (offline_id,),
+            )
+            if existing:
+                if str(existing["submitted_by"]) != str(session.get("user_id")):
+                    abort(403)
+                return redirect(url_for(
+                    "checks.check_report",
+                    check_id=existing["check_id"],
+                    completed=draft_id or offline_id,
+                ))
+
     ctx = {
         "room": room,
         "kind": kind,
@@ -109,9 +179,6 @@ def check_form(code: str):
 
     if request.method == "GET":
         return render_template("check_form.html", **ctx)
-
-    if not _csrf_ok():
-        abort(400)
 
     ctx["form"] = request.form
     notes = request.form.get("notes", "").strip()[:1000] or None
@@ -172,91 +239,184 @@ def check_form(code: str):
         ctx["errors"] = f"Please complete the required fields. Missing or invalid: {shown}"
         return render_template("check_form.html", **ctx), 400
 
-    with transaction() as cur:
-        cur.execute(
-            """
-            INSERT INTO dbo.checks (
-                location_id, checked_by, check_type, status, submitted_at,
-                submitted_by, notes, inspector_name, inspector_signature,
-                witness_name, witness_signature
-            )
-            OUTPUT INSERTED.check_id
-            VALUES (?, ?, ?, 'SUBMITTED', SYSUTCDATETIME(), ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                room["location_id"],
-                session.get("user_id"),
-                kind,
-                session.get("user_id"),
-                notes,
-                inspector_name,
-                inspector_signature,
-                witness_name,
-                witness_signature,
-            ),
+    try:
+        prepared_images = prepare_check_images(
+            request.files.getlist("check_images")
+            + request.files.getlist("check_images_camera")
         )
-        check_id = cur.fetchone()[0]
+    except CheckImageValidationError as exc:
+        ctx["errors"] = str(exc)
+        return render_template("check_form.html", **ctx), 400
 
-        if kind == CONDITION:
-            for item_id, state_id in answers.items():
-                cur.execute(
-                    "INSERT INTO dbo.check_condition_results (check_id, condition_item_id, state_id) VALUES (?, ?, ?)",
-                    (check_id, item_id, state_id),
+    try:
+        stored_images = store_check_images(
+            offline_id or str(uuid.uuid4()),
+            prepared_images,
+        )
+    except CheckImageStorageError as exc:
+        current_app.logger.exception("Check image storage failed")
+        ctx["errors"] = str(exc)
+        return render_template("check_form.html", **ctx), 503
+
+    try:
+        with transaction() as cur:
+            cur.execute(
+                """
+                INSERT INTO dbo.checks (
+                    location_id, checked_by, check_type, status, submitted_at,
+                    submitted_by, notes, inspector_name, inspector_signature,
+                    witness_name, witness_signature, offline_submission_id
                 )
-            for item_type_id, (qty, note) in counts.items():
+                OUTPUT INSERTED.check_id
+                VALUES (?, ?, ?, 'SUBMITTED', SYSUTCDATETIME(), ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    room["location_id"],
+                    session.get("user_id"),
+                    kind,
+                    session.get("user_id"),
+                    notes,
+                    inspector_name,
+                    inspector_signature,
+                    witness_name,
+                    witness_signature,
+                    offline_id,
+                ),
+            )
+            check_id = cur.fetchone()[0]
+
+            if kind == CONDITION:
+                for item_id, state_id in answers.items():
+                    cur.execute(
+                        "INSERT INTO dbo.check_condition_results (check_id, condition_item_id, state_id) VALUES (?, ?, ?)",
+                        (check_id, item_id, state_id),
+                    )
+                for item_type_id, (qty, note) in counts.items():
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.check_inventory_results
+                            (check_id, item_type_id, expected_qty, actual_qty, note)
+                        SELECT ?, ?, expected_qty, ?, ?
+                        FROM dbo.location_inventory
+                        WHERE location_id = ? AND item_type_id = ?
+                        """,
+                        (check_id, item_type_id, qty, note, room["location_id"], item_type_id),
+                    )
+            else:
+                for item_id, (result, note) in answers.items():
+                    cur.execute(
+                        "INSERT INTO dbo.inspection_results (check_id, inspection_item_id, result, note) VALUES (?, ?, ?, ?)",
+                        (check_id, item_id, result, note),
+                    )
+                for item_type_id, (qty, note) in counts.items():
+                    cur.execute(
+                        """
+                        INSERT INTO dbo.check_inventory_results
+                            (check_id, item_type_id, expected_qty, actual_qty, note)
+                        SELECT ?, ?, expected_qty, ?, ?
+                        FROM dbo.location_inventory
+                        WHERE location_id = ? AND item_type_id = ?
+                        """,
+                        (check_id, item_type_id, qty, note, room["location_id"], item_type_id),
+                    )
+                # every failed line becomes a maintenance ticket
+                for it in failed:
+                    _, note = answers[it["id"]]
+                    cur.execute(
+                        "INSERT INTO dbo.tickets "
+                        "(location_id, title, description, status, created_at, reported_by, created_by) "
+                        "VALUES (?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ?)",
+                        (
+                            room["location_id"],
+                            f"Inspection failed: {it['name']}"[:150],
+                            note,
+                            session.get("user_id"),
+                            session.get("user_id"),
+                        ),
+                    )
+            for image in stored_images:
                 cur.execute(
                     """
-                    INSERT INTO dbo.check_inventory_results
-                        (check_id, item_type_id, expected_qty, actual_qty, note)
-                    SELECT ?, ?, expected_qty, ?, ?
-                    FROM dbo.location_inventory
-                    WHERE location_id = ? AND item_type_id = ?
+                    INSERT INTO dbo.check_images
+                        (check_id, storage_provider, storage_path, file_name,
+                         content_type, size_bytes)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (check_id, item_type_id, qty, note, room["location_id"], item_type_id),
-                )
-        else:
-            for item_id, (result, note) in answers.items():
-                cur.execute(
-                    "INSERT INTO dbo.inspection_results (check_id, inspection_item_id, result, note) VALUES (?, ?, ?, ?)",
-                    (check_id, item_id, result, note),
-                )
-            for item_type_id, (qty, note) in counts.items():
-                cur.execute(
-                    """
-                    INSERT INTO dbo.check_inventory_results
-                        (check_id, item_type_id, expected_qty, actual_qty, note)
-                    SELECT ?, ?, expected_qty, ?, ?
-                    FROM dbo.location_inventory
-                    WHERE location_id = ? AND item_type_id = ?
-                    """,
-                    (check_id, item_type_id, qty, note, room["location_id"], item_type_id),
-                )
-            # every failed line becomes a maintenance ticket
-            for it in failed:
-                _, note = answers[it["id"]]
-                cur.execute(
-                    "INSERT INTO dbo.tickets "
-                    "(location_id, title, description, status, created_at, reported_by, created_by) "
-                    "VALUES (?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ?)",
                     (
-                        room["location_id"],
-                        f"Inspection failed: {it['name']}"[:200],
-                        note,
-                        session.get("user_id"),
-                        session.get("user_id"),
+                        check_id,
+                        image["storage_provider"],
+                        image["storage_path"],
+                        image["file_name"],
+                        image["content_type"],
+                        image["size_bytes"],
                     ),
                 )
+    except DB_INTEGRITY_ERROR_TYPES:
+        _discard_uploaded_images(stored_images)
+        if offline_id:
+            existing = query_one(
+                "SELECT check_id, submitted_by FROM dbo.checks WHERE offline_submission_id = ?",
+                (offline_id,),
+            )
+            if existing and str(existing["submitted_by"]) == str(session.get("user_id")):
+                return redirect(url_for(
+                    "checks.check_report",
+                    check_id=existing["check_id"],
+                    completed=draft_id or offline_id,
+                ))
+        raise
+    except Exception:
+        _discard_uploaded_images(stored_images)
+        raise
 
     audit("check_submitted", "check", f"{kind} room {room['code']} check_id {check_id}")
     flash(f"{LABELS[kind]} saved for room {room['code']}."
           + (f" {len(failed)} maintenance ticket(s) created." if kind == INSPECTION and failed else ""), "ok")
-    return redirect(url_for("checks.check_report", check_id=check_id))
+    return redirect(url_for(
+        "checks.check_report",
+        check_id=check_id,
+        **({"completed": draft_id} if draft_id else {}),
+    ))
+
+
+@checks.route("/checks/<int:check_id>/images/<int:image_id>")
+@login_required
+def check_image(check_id: int, image_id: int):
+    image = query_one(
+        """
+        SELECT i.storage_provider, i.storage_path, i.file_name, i.content_type,
+               c.submitted_by
+        FROM dbo.check_images i
+        JOIN dbo.checks c ON c.check_id = i.check_id
+        WHERE i.check_id = ? AND i.image_id = ? AND c.status = 'SUBMITTED'
+        """,
+        (check_id, image_id),
+    )
+    if image is None or (
+        session.get("role") != "ADMIN"
+        and str(image["submitted_by"]) != str(session.get("user_id"))
+    ):
+        abort(404)
+
+    if image["storage_provider"] != "local":
+        abort(503, description="This image is not stored in the configured local image store.")
+
+    try:
+        path = local_image_path(image["storage_path"])
+    except CheckImageStorageError:
+        current_app.logger.exception("Stored check image path is invalid")
+        abort(404)
+    if not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype=image["content_type"], conditional=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @checks.route("/checks/<int:check_id>/report")
 @login_required
 def check_report(check_id: int):
-    check, answers, inventory, label = _load_check_report(check_id)
+    check, answers, inventory, label, images = _load_check_report(check_id)
     if check is None or (
         session.get("role") != "ADMIN"
         and check["submitted_by"] != session.get("user_id")
@@ -268,6 +428,7 @@ def check_report(check_id: int):
         answers=answers,
         inventory=inventory,
         label=label,
+        images=images,
     )
 
 
@@ -289,7 +450,7 @@ def _load_check_report(check_id: int):
         (check_id,),
     )
     if check is None:
-        return None, [], [], None
+        return None, [], [], None, []
 
     if check["check_type"] == CONDITION:
         answers = query_all(
@@ -325,6 +486,15 @@ def _load_check_report(check_id: int):
         """,
         (check_id,),
     )
+    images = query_all(
+        """
+        SELECT image_id, file_name, content_type
+        FROM dbo.check_images
+        WHERE check_id = ?
+        ORDER BY image_id
+        """,
+        (check_id,),
+    )
     check["inspector_signature_data"] = (
         base64.b64encode(check["inspector_signature"]).decode("ascii")
         if check["inspector_signature"] else None
@@ -333,7 +503,13 @@ def _load_check_report(check_id: int):
         base64.b64encode(check["witness_signature"]).decode("ascii")
         if check["witness_signature"] else None
     )
-    return check, answers, inventory, LABELS.get(check["check_type"], check["check_type"])
+    return (
+        check,
+        answers,
+        inventory,
+        LABELS.get(check["check_type"], check["check_type"]),
+        images,
+    )
 
 
 def _pdf_text(value) -> str:
@@ -468,7 +644,7 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
 @checks.route("/checks/<int:check_id>/download.pdf")
 @login_required
 def download_check_report(check_id: int):
-    check, answers, inventory, label = _load_check_report(check_id)
+    check, answers, inventory, label, _images = _load_check_report(check_id)
     if check is None or (
         session.get("role") != "ADMIN"
         and check["submitted_by"] != session.get("user_id")
@@ -492,29 +668,63 @@ def report_problem(code: str):
     if request.method == "POST":
         if not _csrf_ok():
             abort(400)
+        offline_id, draft_id = _submission_ids()
+        if offline_id:
+            existing = query_one(
+                "SELECT ticket_id, created_by FROM dbo.tickets WHERE offline_submission_id = ?",
+                (offline_id,),
+            )
+            if existing:
+                if str(existing["created_by"]) != str(session.get("user_id")):
+                    abort(403)
+                return redirect(url_for(
+                    "dashboard.index",
+                    room=room["code"],
+                    completed=draft_id or offline_id,
+                ))
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()[:1000] or None
         if not title:
             error = "Please describe the problem in a few words."
-        elif len(title) > 200:
-            error = "The title is too long (200 characters at most)."
+        elif len(title) > 150:
+            error = "The title is too long (150 characters at most)."
         else:
-            from app.db import execute
-            execute(
-                "INSERT INTO dbo.tickets "
-                "(location_id, title, description, status, created_at, reported_by, created_by) "
-                "VALUES (?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ?)",
-                (
-                    room["location_id"],
-                    title,
-                    description,
-                    session.get("user_id"),
-                    session.get("user_id"),
-                ),
-            )
+            try:
+                with transaction() as cur:
+                    cur.execute(
+                        "INSERT INTO dbo.tickets "
+                        "(location_id, title, description, status, created_at, reported_by, created_by, "
+                        "offline_submission_id) "
+                        "VALUES (?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ?, ?)",
+                        (
+                            room["location_id"],
+                            title,
+                            description,
+                            session.get("user_id"),
+                            session.get("user_id"),
+                            offline_id,
+                        ),
+                    )
+            except DB_INTEGRITY_ERROR_TYPES:
+                if offline_id:
+                    existing = query_one(
+                        "SELECT ticket_id, created_by FROM dbo.tickets WHERE offline_submission_id = ?",
+                        (offline_id,),
+                    )
+                    if existing and str(existing["created_by"]) == str(session.get("user_id")):
+                        return redirect(url_for(
+                            "dashboard.index",
+                            room=room["code"],
+                            completed=draft_id or offline_id,
+                        ))
+                raise
             audit("ticket_created", "ticket", f"room {room['code']}: {title[:80]}")
             flash(f"Problem reported for room {room['code']}.", "ok")
-            return redirect(url_for("dashboard.index", room=room["code"]))
+            return redirect(url_for(
+                "dashboard.index",
+                room=room["code"],
+                **({"completed": draft_id} if draft_id else {}),
+            ))
     return render_template("report_form.html", room=room, error=error, form=request.form), (400 if error else 200)
 
 
@@ -525,18 +735,26 @@ def report_problem(code: str):
 def schedule():
     rows, cond, insp = compliance_rows()
     section = request.args.get("section", "")
+    show = request.args.get("show", "")
+    if show != "pending":
+        show = ""
     sections = sorted({r["section_name"] for r in rows})
     if section:
         rows = [r for r in rows if r["section_name"] == section]
     total = len(rows)
+    cond_done = sum(1 for r in rows if r["condition_done"])
+    insp_done = sum(1 for r in rows if r["inspection_done"])
+    if show == "pending":
+        rows = [r for r in rows if not r["condition_done"] or not r["inspection_done"]]
     return render_template(
         "schedule.html",
         rows=rows,
         cond=cond,
         insp=insp,
         total=total,
-        cond_done=sum(1 for r in rows if r["condition_done"]),
-        insp_done=sum(1 for r in rows if r["inspection_done"]),
+        cond_done=cond_done,
+        insp_done=insp_done,
         sections=sections,
         section=section,
+        show=show,
     )

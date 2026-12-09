@@ -54,7 +54,7 @@ def _find_user(username: str) -> dict | None:
                CASE WHEN u.locked_until > SYSUTCDATETIME() THEN 1 ELSE 0 END AS is_locked
         FROM dbo.users u
         JOIN dbo.roles r ON r.role_id = u.role_id
-        WHERE u.username = ?
+        WHERE LOWER(u.username) = LOWER(?)
         """,
         (username,),
     )
@@ -147,13 +147,13 @@ def login():
                 execute(
                     """
                     UPDATE dbo.users
-                    SET failed_attempts = failed_attempts + 1,
+                    SET failed_attempts = CASE WHEN failed_attempts + 1 >= ? THEN 0 ELSE failed_attempts + 1 END,
                         locked_until = CASE WHEN failed_attempts + 1 >= ?
                                             THEN DATEADD(MINUTE, ?, SYSUTCDATETIME())
                                             ELSE locked_until END
                     WHERE user_id = ?
                     """,
-                    (MAX_FAILED_ATTEMPTS, LOCK_MINUTES, user["user_id"]),
+                    (MAX_FAILED_ATTEMPTS, MAX_FAILED_ATTEMPTS, LOCK_MINUTES, user["user_id"]),
                 )
                 _audit(user["user_id"], "login_failed")
                 error = _GENERIC_ERROR

@@ -25,9 +25,9 @@ def add_item_type():
         flash("The item description must be 500 characters or fewer.", "bad")
     else:
         execute(
-            "IF NOT EXISTS (SELECT 1 FROM dbo.item_types WHERE name = ?) "
-            "INSERT INTO dbo.item_types (name, description) VALUES (?, ?)",
-            (name, name, description or None),
+            "INSERT INTO dbo.item_types (name, description) "
+            "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM dbo.item_types WHERE name = ?)",
+            (name, description or None, name),
         )
         audit("item_type_added", "item_type", name)
         flash(f"Item '{name}' is available. Set how many each room should have.", "ok")

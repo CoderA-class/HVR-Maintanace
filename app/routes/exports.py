@@ -162,7 +162,9 @@ def _data(name: str):
         extra, params = _range("t.created_at")
         rows = query_all(
             f"""
-            SELECT t.ticket_id, l.code AS room, t.title, t.description, t.status,
+            SELECT t.ticket_id, l.code AS room, t.title, t.description,
+                   CASE WHEN t.status IN ('CLOSED', 'RESOLVED')
+                        THEN 'DONE' ELSE t.status END AS status,
                    t.created_at, t.resolved_at, u.username AS reported_by
             FROM dbo.tickets t
             JOIN dbo.locations l ON l.location_id = t.location_id
@@ -181,8 +183,10 @@ def _data(name: str):
 
 
 def _cell(v):
-    """Excel treats cells starting with = + - @ as formulas, so neutralise text that does."""
-    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@"):
+    """Excel treats cells starting with = + - @ (or tab/CR) as formulas, so neutralise text that does."""
+    if isinstance(v, str) and v.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r") or (
+        isinstance(v, str) and v[:1] in ("\t", "\r")
+    ):
         return "'" + v
     return v
 
@@ -290,11 +294,13 @@ def _report_records():
             params.append(room_code)
         if status:
             conditions.append("t.status = ?")
-            params.append(status)
+            params.append("CLOSED" if status == "DONE" else status)
         rows = query_all(
             f"""
             SELECT t.ticket_id, t.created_at AS submitted_at, t.title, t.description,
-                   t.status, l.code AS room, u.username AS submitted_by
+                   CASE WHEN t.status IN ('CLOSED', 'RESOLVED')
+                        THEN 'DONE' ELSE t.status END AS status,
+                   l.code AS room, u.username AS submitted_by
             FROM dbo.tickets t
             JOIN dbo.locations l ON l.location_id = t.location_id
             LEFT JOIN dbo.users u ON u.user_id = t.created_by

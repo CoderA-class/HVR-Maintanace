@@ -1,79 +1,60 @@
 {% extends 'layout.html' %}
-{% block title %}{{ 'My account' if not is_admin else 'Account & activity' }} | HVR Maintenance{% endblock %}
+{% block title %}{{ 'Account' if is_admin else 'My account' }} | HVR Maintenance{% endblock %}
 
 {% block page %}
 <div class="page account-page">
     <header class="page-heading">
         <p class="eyebrow">{{ 'Administrator' if is_admin else 'Your workspace' }}</p>
-        <h1>{{ 'Account & activity' if is_admin else 'My account' }}</h1>
-        <p class="muted">Your profile, completed forms, and {% if is_admin %}application-wide{% else %}personal{% endif %} activity in one place.</p>
+        <h1>{{ 'Account' if is_admin else 'My account' }}</h1>
+        <p class="muted">Update your profile and review recent checks and inspections.</p>
     </header>
 
-    <nav class="account-tabs" aria-label="Account sections">
-        <a href="{{ url_for('account.home', tab='activity') }}" {% if tab == 'activity' %}aria-current="page"{% endif %}>{{ 'Activity & forms' if is_admin else 'My activity & forms' }}</a>
-        <a href="{{ url_for('account.home', tab='profile') }}" {% if tab == 'profile' %}aria-current="page"{% endif %}>Profile</a>
-    </nav>
+    <section class="card account-profile-card">
+        <div class="account-avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1]|upper }}</div>
+        <div class="account-profile-content">
+            <div class="account-profile-heading">
+                <div>
+                    <h2>Profile</h2>
+                    <p class="account-profile-name">{{ user.full_name or user.username }}</p>
+                    <p class="muted">{{ user.username }} · {{ user.role|title }}</p>
+                </div>
+                <button type="button" class="btn icon-action" data-dialog-open="profile-edit-modal" aria-haspopup="dialog" aria-controls="profile-edit-modal">
+                    <svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span>
+                </button>
+            </div>
+        </div>
+    </section>
 
-    {% if tab == 'profile' %}
-    <form method="post" class="stack account-profile">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <input type="hidden" name="tab" value="profile">
-        <section class="card">
-            <div class="account-avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1]|upper }}</div>
-            <h2>Profile details</h2>
+    <dialog id="profile-edit-modal" class="modal profile-edit-modal" aria-labelledby="profile-edit-title"
+            data-app-dialog data-open="{{ 'true' if profile_error else 'false' }}">
+        <div class="modal-head">
+            <div>
+                <h2 id="profile-edit-title">Edit profile</h2>
+                <p class="muted">Update the name shown on your account.</p>
+            </div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog">
+                <svg aria-hidden="true"><use href="#i-close"/></svg>
+            </button>
+        </div>
+        <form method="post" class="stack profile-edit-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <label class="field">
                 <span>Full name</span>
-                <input type="text" name="full_name" maxlength="200" value="{{ user.full_name or '' }}" required autocomplete="name">
+                <input type="text" name="full_name" maxlength="100" value="{{ user.full_name or '' }}" required autocomplete="name" autofocus>
             </label>
-            <div class="form-grid">
-                <label class="field">
-                    <span>Username</span>
-                    <input type="text" value="{{ user.username }}" readonly aria-readonly="true">
-                </label>
-                <label class="field">
-                    <span>Account role</span>
-                    <input type="text" value="{{ user.role }}" readonly aria-readonly="true">
-                </label>
-            </div>
             <div class="actions">
-                <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-save"/></svg>Save profile</button>
-                <a class="btn" href="{{ url_for('account.home', tab='activity') }}">Cancel</a>
+                <button type="submit" class="btn primary icon-action">
+                    <svg aria-hidden="true"><use href="#i-save"/></svg><span>Save profile</span>
+                </button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
             </div>
-        </section>
-    </form>
-    {% else %}
-    {% if is_admin %}
-    <section class="account-tools">
-        <a class="account-tool-card" href="{{ url_for('admin.floorplans') }}"><span class="account-tool-icon"><svg aria-hidden="true"><use href="#i-map"/></svg></span><span><strong>Rooms &amp; floorplans</strong><small>Edit rooms, floorplans, and room inventory</small></span><span class="account-tool-arrow" aria-hidden="true"><svg><use href="#i-arrow"/></svg></span></a>
-        <a class="account-tool-card" href="{{ url_for('exports.index') }}"><span class="account-tool-icon"><svg aria-hidden="true"><use href="#i-download"/></svg></span><span><strong>Reports</strong><small>Export checks, inventory, rooms, and tickets</small></span><span class="account-tool-arrow" aria-hidden="true"><svg><use href="#i-arrow"/></svg></span></a>
-    </section>
-    {% endif %}
+        </form>
+    </dialog>
 
     <section class="admin-section">
         <div class="section-heading">
-            <div><h2>{{ 'Application activity' if is_admin else 'My activity' }}</h2><p class="muted">Login sessions and actions recorded for {% if is_admin %}all users{% else %}your account{% endif %}.</p></div>
+            <div><h2>{{ 'Recent checks and inspections' if is_admin else 'My recent checks and inspections' }}</h2><p class="muted">Open or download a completed room check or inspection.</p></div>
         </div>
-        <div class="table-wrap">
-            <table class="table">
-                <thead><tr>{% if is_admin %}<th>User</th>{% endif %}<th>Activity</th><th>Details</th><th>Time (UTC)</th></tr></thead>
-                <tbody>
-                {% for row in activity %}
-                    <tr>
-                        {% if is_admin %}<td>{{ row.full_name or row.username or 'System' }}{% if row.username %}<br><small class="muted">{{ row.username }}</small>{% endif %}</td>{% endif %}
-                        <td>{% if row.action == 'login' %}Session started{% elif row.action == 'logout' %}Session ended{% else %}{{ row.action.replace('_', ' ')|title }}{% endif %}</td>
-                        <td>{{ row.detail or row.entity or '—' }}{% if is_admin and row.ip_address %}<br><small class="muted">{{ row.ip_address }}</small>{% endif %}</td>
-                        <td>{{ row.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="{{ 4 if is_admin else 3 }}" class="empty">No activity recorded yet.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-
-    <section class="admin-section">
-        <div class="section-heading"><div><h2>{{ 'Recent completed checks' if is_admin else 'My completed checks' }}</h2><p class="muted">Open or download a completed room check.</p></div></div>
         <div class="table-wrap">
             <table class="table">
                 <thead><tr><th>Room</th><th>Type</th><th>Inspector</th>{% if is_admin %}<th>Account</th>{% endif %}<th>Completed (UTC)</th><th>Form</th></tr></thead>
@@ -94,6 +75,5 @@
             </table>
         </div>
     </section>
-    {% endif %}
 </div>
 {% endblock %}

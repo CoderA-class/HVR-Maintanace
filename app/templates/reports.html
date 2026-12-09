@@ -3,62 +3,83 @@
 
 {% block page %}
 <div class="page reports-page">
-    <header class="page-heading">
-        <p class="eyebrow">Admin workspace</p>
-        <h1>Reports</h1>
-    </header>
-
-    <form method="get" action="{{ url_for('exports.index') }}" class="toolbar report-filters">
-        <label class="field inline">
-            <span>From</span>
-            <input type="date" name="from" value="{{ start.strftime('%Y-%m-%d') if start else '' }}">
-        </label>
-        <label class="field inline">
-            <span>To</span>
-            <input type="date" name="to" value="{{ end.strftime('%Y-%m-%d') if end else '' }}">
-        </label>
-        <label class="field inline">
-            <span>Room</span>
-            <select name="room">
-                <option value="">All rooms</option>
-                {% for room in rooms %}
-                <option value="{{ room.code }}" {% if room_code == room.code %}selected{% endif %}>{{ room.code }}{% if room.name %} — {{ room.name }}{% endif %}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label class="field inline">
-            <span>Record type</span>
-            <select name="type">
-                {% for code, label in report_types.items() %}
-                <option value="{{ code }}" {% if record_type == code %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label class="field inline">
-            <span>Status</span>
-            <select name="status">
-                <option value="">All statuses</option>
-                {% for code, label in [('SUBMITTED', 'Submitted'), ('OPEN', 'Open'), ('IN_PROGRESS', 'In progress'), ('DONE', 'Done')] %}
-                <option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <div class="report-filter-actions">
-            <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-check"/></svg>Apply filters</button>
-            <a class="btn" href="{{ url_for('exports.index') }}">Clear</a>
+    <header class="page-heading reports-heading">
+        <div>
+            <p class="eyebrow">Admin workspace</p>
+            <h1>Reports</h1>
         </div>
-    </form>
-
-    <div class="report-results-heading">
-        <div><h2>Records <span class="result-count">{{ records|length }}</span></h2></div>
-        <form method="get" action="{{ url_for('exports.download_records', fmt='csv') }}">
+        <div class="report-actions">
+            <button type="button" class="btn icon-action" data-popup-trigger="reports-filter-popup" aria-label="Filter reports" aria-expanded="false" aria-controls="reports-filter-popup">
+                <svg aria-hidden="true"><use href="#i-filter"/></svg><span>Filter</span>
+            </button>
+            <form method="get" action="{{ url_for('exports.download_records', fmt='csv') }}">
             <input type="hidden" name="from" value="{{ start.strftime('%Y-%m-%d') if start else '' }}">
             <input type="hidden" name="to" value="{{ end.strftime('%Y-%m-%d') if end else '' }}">
             <input type="hidden" name="room" value="{{ room_code }}">
             <input type="hidden" name="type" value="{{ record_type }}">
             <input type="hidden" name="status" value="{{ status }}">
-            <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-download"/></svg>Export filtered records (CSV)</button>
+                <button type="submit" class="btn primary icon-action">
+                    <svg aria-hidden="true"><use href="#i-download"/></svg><span>Export</span>
+                </button>
+            </form>
+        </div>
+    </header>
+
+    <div id="reports-filter-popup" class="app-popup filter-popup report-filter-popup" hidden>
+        <div class="popup-heading">
+            <div>
+                <h2 id="reports-filter-title">Filter reports</h2>
+                <p class="muted">Narrow records by date, room, type, or status.</p>
+            </div>
+            <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close filters">
+                <svg aria-hidden="true"><use href="#i-close"/></svg>
+            </button>
+        </div>
+        <form method="get" action="{{ url_for('exports.index') }}" class="filter-popup-form">
+            <label class="field">
+                <span>From</span>
+                <input type="date" name="from" value="{{ start.strftime('%Y-%m-%d') if start else '' }}">
+            </label>
+            <label class="field">
+                <span>To</span>
+                <input type="date" name="to" value="{{ end.strftime('%Y-%m-%d') if end else '' }}">
+            </label>
+            <label class="field">
+                <span>Room</span>
+                <select name="room">
+                    <option value="">All rooms</option>
+                    {% for room in rooms %}
+                    <option value="{{ room.code }}" {% if room_code == room.code %}selected{% endif %}>{{ room.code }}{% if room.name %} — {{ room.name }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>Record type</span>
+                <select name="type">
+                    {% for code, label in report_types.items() %}
+                    <option value="{{ code }}" {% if record_type == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span>Status</span>
+                <select name="status">
+                    <option value="">All statuses</option>
+                    {% for code, label in [('SUBMITTED', 'Submitted'), ('OPEN', 'Open'), ('IN_PROGRESS', 'In progress'), ('DONE', 'Done')] %}
+                    <option value="{{ code }}" {% if status == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <div class="actions">
+                <button type="submit" class="btn primary">Apply filters</button>
+                <a class="btn" href="{{ url_for('exports.index') }}">Clear</a>
+                <button type="button" class="btn" data-popup-close>Close</button>
+            </div>
         </form>
+    </div>
+
+    <div class="report-results-heading">
+        <div><h2>Records <span class="result-count">{{ records|length }}</span></h2></div>
     </div>
 
     <div class="table-wrap reports-table-wrap">
@@ -75,9 +96,15 @@
                     <td><span class="badge {{ 'ok' if record.status == 'Submitted' or record.status == 'DONE' else ('warn' if record.status == 'IN_PROGRESS' else 'bad') }}">{{ record.status.replace('_', ' ')|title }}</span></td>
                     <td>
                         {% if record.record_type == 'TICKET' %}
-                        <a href="{{ url_for('maintenance.list_tickets', show=record.status) }}">Problem report #{{ record.record_id }}</a>
+                        <a class="icon-btn view-record-button" href="{{ url_for('maintenance.list_tickets', show=record.status) }}"
+                           aria-label="View problem report #{{ record.record_id }}" title="View problem report #{{ record.record_id }}">
+                            <svg aria-hidden="true"><use href="#i-eye"/></svg>
+                        </a>
                         {% else %}
-                        <a href="{{ url_for('checks.check_report', check_id=record.record_id) }}">View check #{{ record.record_id }}</a>
+                        <a class="icon-btn view-record-button" href="{{ url_for('checks.check_report', check_id=record.record_id) }}"
+                           aria-label="View check #{{ record.record_id }}" title="View check #{{ record.record_id }}">
+                            <svg aria-hidden="true"><use href="#i-eye"/></svg>
+                        </a>
                         {% endif %}
                     </td>
                 </tr>

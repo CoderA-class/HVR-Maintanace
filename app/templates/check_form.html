@@ -24,9 +24,17 @@
     {% endif %}
     {% if errors %}<p class="form-error" role="alert">{{ errors }}</p>{% endif %}
 
-    <form method="post" class="stack check-form" data-signature-form>
+    <form method="post" enctype="multipart/form-data"
+          action="{{ url_for('checks.check_form', code=room.code, type=kind_key) }}"
+          class="stack check-form" data-signature-form data-offline-form="check"
+          data-offline-url="{{ url_for('checks.check_form', code=room.code, type=kind_key) }}"
+          data-offline-room="{{ room.code }}" data-offline-check-type="{{ kind_key }}"
+          data-offline-label="{{ label }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="type" value="{{ kind_key }}">
+        <input type="hidden" name="offline_user_id" value="{{ session.get('user_id') }}">
+        <input type="hidden" name="offline_draft_id" value="{{ form.get('offline_draft_id', '') }}">
+        <input type="hidden" name="offline_submission_id" value="{{ form.get('offline_submission_id', '') }}">
 
         {% if kind == 'CONDITION' %}
         <section class="card">
@@ -133,6 +141,29 @@
             {% endfor %}
         </section>
 
+        <section class="card check-image-section" aria-labelledby="check-images-title">
+            <h2 id="check-images-title">Photos and evidence <span class="muted">(optional)</span></h2>
+            <p class="muted">Attach up to four JPEG, PNG, or WebP images. Each image can be up to 3 MB.</p>
+            <div class="check-image-pickers">
+                <label class="btn check-image-picker">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
+                    <span>Choose images</span>
+                    <input type="file" name="check_images" accept="image/jpeg,image/png,image/webp"
+                           multiple data-check-image-input aria-label="Choose images from this device">
+                </label>
+                <label class="btn check-image-picker">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
+                    <span>Take photo</span>
+                    <input type="file" name="check_images_camera" accept="image/jpeg,image/png,image/webp"
+                           capture="environment" multiple data-check-image-input aria-label="Take a photo with this device">
+                </label>
+            </div>
+            <p class="muted check-image-feedback" data-check-image-feedback role="status">
+                No images selected. Photos are saved with the submitted report.
+            </p>
+            <div class="check-image-previews" data-check-image-previews aria-live="polite"></div>
+        </section>
+
         <section class="card signature-section">
             <h2>{{ 'Staff sign-off' if kind == 'INSPECTION' else 'Inspector sign-off' }}</h2>
             <div class="form-grid">
@@ -183,12 +214,17 @@
                 <progress id="check-progress" value="0" max="1" aria-label="Form completion"></progress>
             </div>
             <div class="actions">
-                <button type="submit" class="btn primary">
+                <button type="submit" class="btn primary success">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>Save {{ label|lower }}
                 </button>
                 <a class="btn" href="{{ url_for('dashboard.index', room=room.code) }}">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>Cancel
+                    <svg aria-hidden="true"><use href="#i-back"/></svg>Leave (draft is saved)
                 </a>
+                <button type="button" class="btn danger" data-stop-check hidden
+                        data-stop-url="{{ url_for('dashboard.index') }}"
+                        data-stop-message="Stop this {{ label|lower }} and permanently discard its saved draft and any unsynced submission on this device?">
+                    <svg aria-hidden="true"><use href="#i-trash"/></svg>Stop and discard
+                </button>
             </div>
         </div>
     </form>
@@ -196,6 +232,7 @@
 {% endblock %}
 
 {% block page_scripts %}
-<script src="{{ url_for('static', filename='JS/signature_pad.js', v=3) }}"></script>
+<script src="{{ url_for('static', filename='JS/signature_pad.js', v=4) }}"></script>
 <script src="{{ url_for('static', filename='JS/check_form.js', v=3) }}"></script>
+<script src="{{ url_for('static', filename='JS/check_images.js', v=1) }}"></script>
 {% endblock %}

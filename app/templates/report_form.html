@@ -11,11 +11,17 @@
 
     {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
 
-    <form method="post" class="stack">
+    <form method="post" action="{{ url_for('checks.report_problem', code=room.code) }}"
+          class="stack" data-offline-form="ticket"
+          data-offline-url="{{ url_for('checks.report_problem', code=room.code) }}"
+          data-offline-room="{{ room.code }}" data-offline-label="Problem report">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="offline_user_id" value="{{ session.get('user_id') }}">
+        <input type="hidden" name="offline_draft_id" value="{{ form.get('offline_draft_id', '') }}">
+        <input type="hidden" name="offline_submission_id" value="{{ form.get('offline_submission_id', '') }}">
         <label class="field">
             <span>What is wrong?</span>
-            <input type="text" name="title" maxlength="200" required autofocus value="{{ form.get('title', '') }}" placeholder="e.g. Window latch broken">
+            <input type="text" name="title" maxlength="150" required autofocus value="{{ form.get('title', '') }}" placeholder="e.g. Window latch broken">
         </label>
         <label class="field">
             <span>More detail (optional)</span>

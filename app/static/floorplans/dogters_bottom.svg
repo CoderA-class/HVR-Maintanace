@@ -2,7 +2,6 @@
 <text x="366" y="22" text-anchor="middle" class="fp-title">Dogters – Onderste Vloer</text>
 <g transform="translate(-114.0,31.0)">
 <g class="fp-room" data-room="76" data-name="Badkamer" tabindex="0" role="button" aria-label="Badkamer"><path d="M482.9,176.2 L413.9,176.2 L413.9,261.2 L482.9,261.2 L482.9,304.2 L413.9,304.2 L413.9,453.2 L551.8,453.2 L551.8,304.2 L551.8,197.2 L482.9,197.2Z "/><text x="484" y="323" class="fp-alabel">Badkamer</text></g>
-<g class="fp-room" data-room="KITCHEN" data-name="Kitchen" tabindex="0" role="button" aria-label="Kitchen"><path d="M551.8,304.2 L620.8,304.2 L620.8,410.2 L551.8,410.2Z"/><text x="586" y="360" class="fp-alabel">Kitchen</text></g>
 <g class="fp-room" data-room="18" tabindex="0" role="button" aria-label="Room 18"><path d="M275.9,21.0 L275.9,110.2 L138.0,110.2 L138.0,21.0Z "/><text x="207" y="66" class="fp-num">18</text></g>
 <g class="fp-room" data-room="19" tabindex="0" role="button" aria-label="Room 19"><path d="M413.9,21.0 L413.9,110.2 L275.9,110.2 L275.9,21.0Z "/><text x="345" y="66" class="fp-num">19</text></g>
 <g class="fp-room" data-room="20" tabindex="0" role="button" aria-label="Room 20"><path d="M551.8,21.0 L551.8,110.2 L413.9,110.2 L413.9,21.0Z "/><text x="483" y="64" class="fp-num">20</text><text x="483" y="80" class="fp-sub">Stoor</text></g>

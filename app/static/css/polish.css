@@ -1,0 +1,141 @@
+/* polish.css - load LAST (after theme.css). Calm, professional facilities look.
+   Replaces the chunky "clay" shadows with flat surfaces and a clear button hierarchy. */
+:root {
+    --bg: #f4f7f9; --fg: #17293a; --muted: #5f7285; --rule: #dbe3ea; --panel: #ffffff;
+    --accent: #0f6b73; --accent-strong: #0a5259; --accent-soft: #e3f1f2;
+    --ok: #e2f3e8; --warn: #fff1d1; --bad: #fde6e3; --stale: #eceff3;
+    --ok-ink: #17613c; --warn-ink: #7c5400; --bad-ink: #a52b24; --stale-ink: #4b5d70;
+    --radius: 10px; --shadow: 0 1px 2px rgba(23,41,58,.06), 0 4px 14px rgba(23,41,58,.05);
+}
+html, body { background: var(--bg); }
+body { color: var(--fg); font-family: Inter, "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3 { color: var(--fg); }
+a { color: var(--accent); } a:hover { color: var(--accent-strong); }
+:focus-visible { outline: 3px solid rgba(15,107,115,.4) !important; outline-offset: 2px; }
+
+/* ---- surfaces ---- */
+.card, .table-wrap, .toolbar, .progress-card, .detail-section, .room-qr, .plan-card,
+.dashboard-stat, .recent-reports, .managed-room-card, .modal, .app-popup, .check-submit {
+    background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+.modal { box-shadow: 0 20px 50px rgba(23,41,58,.25); }
+.page-heading::after { display: none; }
+.eyebrow { color: var(--accent); }
+.table th { background: #f1f5f8; color: var(--muted); }
+.table tbody tr:hover { background: #f7fafb; }
+
+/* ---- sidebar / header ---- */
+.sidebar, .app-header { background: #fff; border-color: var(--rule); box-shadow: none; }
+.side-head { justify-content: flex-start; }
+.brand { flex: 1; min-width: 0; }
+.brand-logo { display: block; width: 100%; max-width: 200px; height: auto; }
+.brand .ico { background: var(--accent); color: #fff; border: 0; box-shadow: none; border-radius: 9px; }
+.nav-link { border-radius: 8px; color: #44586b; }
+.nav-link .ico, .nav li .nav-link .ico { background: transparent !important; border: 0 !important; color: #7a8da0; }
+.nav-link:hover { background: #eef3f6; transform: none; }
+.nav-link.on, .nav-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); box-shadow: inset 3px 0 0 var(--accent); }
+.nav-link.on .ico { color: var(--accent); }
+.signout { color: var(--bad-ink); }
+
+/* ---- BUTTON SYSTEM ----
+   primary  = the one main action on a screen (filled)
+   default  = secondary action (outline)
+   .success = completes something   .warn = reports a problem   .danger = destructive */
+.btn, .icon-btn {
+    border: 1px solid #c5d1db; border-radius: 8px; background: #fff; color: #2b4256;
+    box-shadow: none; font-weight: 600; transform: none !important;
+    transition: background .12s, border-color .12s, color .12s;
+}
+.btn:hover:not(:disabled), .icon-btn:hover:not(:disabled) { background: #eef4f6; border-color: #8fb0b5; color: var(--accent-strong); box-shadow: none; }
+.btn:active:not(:disabled) { background: #e0ebee; }
+.btn.primary, .btn.primary:hover { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: none; }
+.btn.primary:hover { background: var(--accent-strong); }
+.btn.success { background: #1f7a4d; border-color: #1f7a4d; color: #fff; }
+.btn.success:hover { background: #17613c; color: #fff; }
+.btn.warn { background: #fff7e6; border-color: #e3bf6a; color: var(--warn-ink); }
+.btn.warn:hover { background: #ffeec2; color: var(--warn-ink); }
+.btn.danger { background: #fff; border-color: #e3a29b; color: var(--bad-ink); }
+.btn.danger:hover { background: var(--bad); color: var(--bad-ink); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.btn svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.back-link { border: 0; background: transparent; box-shadow: none; padding: 0 4px; color: var(--muted) !important; }
+.back-link:hover { color: var(--accent) !important; background: transparent; transform: none; }
+
+/* ---- segmented controls / tabs ---- */
+.seg, .room-category-tabs, .admin-tabs { background: #eef3f6; border: 1px solid var(--rule); border-radius: 9px; box-shadow: none; padding: 3px; }
+.seg-btn[aria-pressed="true"], .room-category-tabs [aria-selected="true"], .admin-tabs [aria-selected="true"] {
+    background: #fff; color: var(--accent-strong); box-shadow: 0 1px 3px rgba(23,41,58,.15); font-weight: 700;
+}
+
+/* ---- form controls ---- */
+input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="password"], select, textarea {
+    background: #fff; border: 1px solid #c5d1db; border-radius: 8px; box-shadow: none;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,107,115,.15); outline: none; }
+
+/* ---- badges ---- */
+.badge { border-radius: 999px; font-weight: 700; }
+.badge.ok { background: var(--ok); color: var(--ok-ink); }
+.badge.warn { background: var(--warn); color: var(--warn-ink); }
+.badge.bad { background: var(--bad); color: var(--bad-ink); }
+.badge.stale { background: var(--stale); color: var(--stale-ink); }
+
+/* ---- check/inspection answer choices: clearer selected state ---- */
+.choice { border: 1px solid #c5d1db; border-radius: 9px; background: #fff; color: #44586b; }
+.choice:hover { border-color: var(--accent); transform: none; }
+.choice:has(input:checked) { border-width: 2px; font-weight: 700; }
+.condition-choice.good:has(input:checked), .inspection-choice.pass:has(input:checked), .inventory-presence .good:has(input:checked) { background: var(--ok); border-color: #4aa874; color: var(--ok-ink); }
+.condition-choice.attention:has(input:checked) { background: var(--warn); border-color: #d9a526; color: var(--warn-ink); }
+.condition-choice.poor:has(input:checked), .inspection-choice.fail:has(input:checked), .inventory-presence .poor:has(input:checked) { background: var(--bad); border-color: #d9665c; color: var(--bad-ink); }
+.inspection-choice.na:has(input:checked) { background: var(--stale); border-color: #9aa9b8; color: var(--stale-ink); }
+.check-submit { border-radius: 12px 12px 0 0; }
+
+/* ---- maintenance ticket actions ---- */
+.ticket-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.ticket-actions form { margin: 0; }
+.ticket-count { display: inline-grid; min-width: 22px; height: 22px; place-items: center; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 700; }
+.seg-btn[aria-pressed="true"] .ticket-count { background: var(--accent); color: #fff; }
+
+/* ---- dashboard tiles ---- */
+.dashboard-stat, .maintenance-summary { background: #fff; }
+.dashboard-stat-icon, .maintenance-summary .dashboard-stat-icon, .section-icon, .account-tool-icon {
+    background: var(--accent-soft); color: var(--accent); border: 0; box-shadow: none; border-radius: 10px;
+}
+.maintenance-summary { border: 1px solid var(--rule); box-shadow: var(--shadow); color: var(--fg); }
+.maintenance-summary:hover { background: #f7fafb; transform: none; box-shadow: var(--shadow); }
+.recent-reports-heading { align-items: flex-start; }
+.recent-reports-count { display: inline-grid; vertical-align: middle; }
+.recent-reports-view-all { display: inline-flex; flex: none; align-items: center; gap: 6px; white-space: nowrap; text-decoration: none; }
+.recent-reports-view-all svg { width: 16px; height: 16px; }
+.room-action-card { border: 1px solid var(--rule); border-radius: 10px; background: #fff; box-shadow: none; }
+.condition-action .room-action-icon { background: var(--ok); color: var(--ok-ink); border: 0; }
+.inspection-action .room-action-icon { background: #e1ecfb; color: #234e9b; border: 0; }
+.room-action-card:hover { border-color: var(--accent); background: #f7fafb; transform: none; }
+.modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.modal-actions .room-action-button { width: 100%; height: 48px; }
+.modal-actions .room-action-button svg { width: 22px; height: 22px; }
+.modal-actions .room-action-button.condition-action { background: var(--ok); border-color: #4aa874; color: var(--ok-ink); }
+.modal-actions .room-action-button.inspection-action { background: #e1ecfb; border-color: #9eb8e7; color: #234e9b; }
+.modal-actions .room-action-button:hover { transform: none; }
+.room-action-panel .room-qr { position: static; }
+.room-qr .qr-actions .icon-btn { flex: 0 0 44px; width: 44px; height: 44px; }
+@media (max-width: 600px) {
+    .room-action-panel { position: static; }
+}
+.modal-actions #act-report { background: #fff7e6; border-color: #e3bf6a; color: var(--warn-ink); box-shadow: none; }
+.modal-actions #act-report:hover { background: #ffeec2; }
+
+/* ---- floorplan ---- */
+.plan .fp-room[data-status="ok"] path { fill: #bfe3cc; }
+.plan .fp-room[data-status="warn"] path { fill: #f6d98a; }
+.plan .fp-room[data-status="bad"] path { fill: #f0a79f; }
+.plan .fp-room[data-status="stale"] path { fill: #d3d9e1; }
+.plan .fp-room:hover path { stroke: var(--accent-strong); stroke-width: 3; }
+.room-hover-edit { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---- login ---- */
+.login-card { border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 12px 40px rgba(23,41,58,.12); }
+.login-card::before { background: var(--accent); }
+.login-btn { background: var(--accent); border: 1px solid var(--accent); box-shadow: none; transform: none !important; }
+.login-btn:hover { background: var(--accent-strong); box-shadow: none; }

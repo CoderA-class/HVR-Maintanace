@@ -2,7 +2,6 @@
 <text x="334" y="22" text-anchor="middle" class="fp-title">Seuns – Onderste Vloer</text>
 <g transform="translate(24.0,30.0)">
 <g class="fp-room" data-room="80" data-name="Badkamer" tabindex="0" role="button" aria-label="Badkamer"><path d="M344.9,280.9 L344.9,199.0 L275.9,199.0 L275.9,219.9 L206.9,219.9 L206.9,323.9 L206.9,432.9 L344.9,432.9 L344.9,323.9 L275.9,323.9 L275.9,280.9Z "/><text x="274" y="323" class="fp-alabel">Badkamer</text></g>
-<g class="fp-room" data-room="KITCHEN" data-name="Kitchen" tabindex="0" role="button" aria-label="Kitchen"><path d="M344.9,280.9 L482.9,280.9 L482.9,432.9 L344.9,432.9Z"/><text x="414" y="360" class="fp-alabel">Kitchen</text></g>
 <g class="fp-room" data-room="41" tabindex="0" role="button" aria-label="Room 41"><path d="M344.9,22.0 L344.9,151.0 L69.0,151.0 L69.0,22.0Z "/><text x="207" y="86" class="fp-num">41</text></g>
 <g class="fp-room" data-room="42" tabindex="0" role="button" aria-label="Room 42"><path d="M482.9,22.0 L482.9,151.0 L344.9,151.0 L344.9,22.0Z "/><text x="414" y="86" class="fp-num">42</text></g>
 <g class="fp-room" data-room="43" tabindex="0" role="button" aria-label="Room 43"><path d="M620.8,22.0 L620.8,151.0 L482.9,151.0 L482.9,22.0Z "/><text x="552" y="86" class="fp-num">43</text></g>

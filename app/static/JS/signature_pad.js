@@ -118,6 +118,31 @@
                 savedImage.src = value.value;
             }
             canvas._signatureState = { value, isSigned: () => touched };
+            canvas._restoreSignature = data => new Promise(resolve => {
+                if (
+                    typeof data !== 'string'
+                    || data.length > 133_366
+                    || !data.startsWith('data:image/png;base64,')
+                ) {
+                    resolve(false);
+                    return;
+                }
+                savedImage = new Image();
+                savedImage.onload = () => {
+                    touched = true;
+                    redrawCanvas();
+                    resolve(true);
+                };
+                savedImage.onerror = () => {
+                    savedImage = null;
+                    touched = false;
+                    if (value) value.value = '';
+                    redrawCanvas();
+                    resolve(false);
+                };
+                if (value) value.value = data;
+                savedImage.src = data;
+            });
             canvas.closest('details')?.addEventListener('toggle', prepareCanvas);
             canvas._prepareSignatureCanvas = redrawCanvas;
             redrawCanvas();

@@ -204,19 +204,19 @@ def scan_qr():
 
 
 @rooms.route("/room/<code>/qr.svg")
-@roles_required("ADMIN")
+@login_required
 def qr_svg(code: str):
     return _qr_response(code, "svg")
 
 
 @rooms.route("/room/<code>/qr.png")
-@roles_required("ADMIN")
+@login_required
 def qr_png(code: str):
     return _qr_response(code, "png")
 
 
 @rooms.route("/room/<code>/qr-label")
-@roles_required("ADMIN")
+@login_required
 def qr_label(code: str):
     room = get_room(code)
     return render_template("qr_label.html", room=room, url=room_url(code))

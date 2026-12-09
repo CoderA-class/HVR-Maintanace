@@ -9,9 +9,9 @@
             <p class="muted">Room {{ check.room_name or check.room_code }} &middot; Check #{{ check.check_id }}</p>
         </div>
         <div class="actions no-print">
-            <a class="btn primary" href="{{ url_for('checks.download_check_report', check_id=check.check_id) }}">Download PDF</a>
-            <button class="btn" type="button" onclick="window.print()">Print</button>
-            <a class="btn" href="{{ url_for('dashboard.index') if session.get('role') == 'ADMIN' else url_for('account.home', tab='activity') }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to {{ 'dashboard' if session.get('role') == 'ADMIN' else 'activity' }}</a>
+            <a class="btn primary" href="{{ url_for('checks.download_check_report', check_id=check.check_id) }}"><svg aria-hidden="true"><use href="#i-file"/></svg>Download PDF</a>
+            <button class="btn" type="button" onclick="window.print()"><svg aria-hidden="true"><use href="#i-printer"/></svg>Print</button>
+            <a class="btn" href="{{ url_for('dashboard.index') if session.get('role') == 'ADMIN' else url_for('account.home') }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to {{ 'dashboard' if session.get('role') == 'ADMIN' else 'account' }}</a>
         </div>
     </header>
 
@@ -56,6 +56,23 @@
                 </tbody>
             </table>
         </div>
+
+        {% if images %}
+        <section class="report-images" aria-labelledby="report-images-title">
+            <h2 id="report-images-title">Photos and evidence</h2>
+            <div class="report-image-grid">
+                {% for image in images %}
+                <a class="report-image" href="{{ url_for('checks.check_image', check_id=check.check_id, image_id=image.image_id) }}"
+                   target="_blank" rel="noopener">
+                    <img src="{{ url_for('checks.check_image', check_id=check.check_id, image_id=image.image_id) }}"
+                         alt="Photo evidence for {{ label|lower }} in room {{ check.room_code }}"
+                         loading="lazy" decoding="async">
+                    <span>{{ image.file_name }}</span>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
 
         {% if check.notes %}<h2>Additional notes</h2><p>{{ check.notes }}</p>{% endif %}
         <div class="report-signatures">
