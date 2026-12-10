@@ -1,6 +1,7 @@
 import csv
 import io
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 from flask import Blueprint, Response, abort, render_template, request
 
@@ -21,7 +22,7 @@ RECORD_STATUSES = {"SUBMITTED", "OPEN", "IN_PROGRESS", "DONE"}
 
 # name -> (title, description, takes_date_range)
 DATASETS = {
-    "rooms": ("Rooms", "Every room with its status, last check and open tickets.", False),
+    "rooms": ("Rooms", "Room details and assigned inventory for every active room.", False),
     "compliance": ("Check schedule", "Which rooms have had their condition check and inspection this period.", False),
     "checks": ("Checks and inspections", "One row per submitted check or inspection.", True),
     "check-details": ("Check details", "Every answer from every check: condition states, inventory counts, inspection results.", True),
@@ -53,23 +54,58 @@ def _range(column: str):
     return sql, tuple(params)
 
 
+def _room_export_data(room_code: str | None = None):
+    room_filter = " AND l.code = ?" if room_code is not None else ""
+    rows = query_all(
+        f"""
+        WITH last_check AS (
+            SELECT location_id, check_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY location_id
+                       ORDER BY submitted_at DESC, check_id DESC
+                   ) AS row_num
+            FROM dbo.checks
+            WHERE status = 'SUBMITTED'
+        )
+        SELECT l.code, l.name, l.occupant_name, s.name AS section_name,
+               f.level_name, v.status, v.last_check_at,
+               (SELECT COUNT(*) FROM dbo.tickets t
+                 WHERE t.location_id = l.location_id AND t.status IN ('OPEN','IN_PROGRESS')) AS open_tickets,
+               l.notes, it.name AS item, it.description AS item_description,
+               li.expected_qty AS expected, cir.actual_qty AS actual,
+               CASE WHEN cir.actual_qty IS NULL THEN NULL
+                    ELSE cir.actual_qty - li.expected_qty END AS difference
+        FROM dbo.locations l
+        JOIN dbo.floors f ON f.floor_id = l.floor_id
+        JOIN dbo.sections s ON s.section_id = f.section_id
+        LEFT JOIN dbo.vw_location_status v ON v.location_id = l.location_id
+        LEFT JOIN dbo.location_inventory li ON li.location_id = l.location_id
+        LEFT JOIN dbo.item_types it ON it.item_type_id = li.item_type_id
+        LEFT JOIN last_check lc ON lc.location_id = l.location_id AND lc.row_num = 1
+        LEFT JOIN dbo.check_inventory_results cir
+               ON cir.check_id = lc.check_id AND cir.item_type_id = li.item_type_id
+        WHERE l.is_active = 1 {room_filter}
+        ORDER BY s.sort_order, f.sort_order, l.code, it.name
+        """,
+        (room_code,) if room_code is not None else (),
+    )
+    head = [
+        "Room", "Room name", "Assigned people", "Section", "Level", "Status",
+        "Last check", "Open tickets", "Room notes", "Inventory item",
+        "Item description", "Expected quantity", "Last counted quantity", "Difference",
+    ]
+    keys = [
+        "code", "name", "occupant_name", "section_name", "level_name", "status",
+        "last_check_at", "open_tickets", "notes", "item", "item_description",
+        "expected", "actual", "difference",
+    ]
+    return head, [[row[key] for key in keys] for row in rows]
+
+
 def _data(name: str):
     """Return (headers, list of row lists) for a dataset."""
     if name == "rooms":
-        rows = query_all(
-            """
-            SELECT l.code, s.name AS section_name, f.level_name, v.status, v.last_check_at,
-                   (SELECT COUNT(*) FROM dbo.tickets t
-                     WHERE t.location_id = l.location_id AND t.status IN ('OPEN','IN_PROGRESS')) AS open_tickets
-            FROM dbo.locations l
-            JOIN dbo.floors f   ON f.floor_id = l.floor_id
-            JOIN dbo.sections s ON s.section_id = f.section_id
-            LEFT JOIN dbo.vw_location_status v ON v.location_id = l.location_id
-            ORDER BY s.sort_order, f.sort_order, l.code
-            """
-        )
-        head = ["Room", "Section", "Level", "Status", "Last check", "Open tickets"]
-        keys = ["code", "section_name", "level_name", "status", "last_check_at", "open_tickets"]
+        return _room_export_data()
 
     elif name == "compliance":
         rows, cond, insp = compliance_rows()
@@ -221,6 +257,107 @@ def _xlsx_bytes(head, rows, title: str) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _room_pdf_bytes(rows, title: str) -> bytes:
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        abort(503, description="PDF export is not installed. Run: pip install reportlab.")
+
+    output = io.BytesIO()
+    document = SimpleDocTemplate(
+        output,
+        pagesize=A4,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
+        topMargin=16 * mm,
+        bottomMargin=16 * mm,
+        title=title.encode("latin-1", "replace").decode("latin-1"),
+        author="HVR Maintenance",
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(
+        name="RoomExportTitle", parent=styles["Title"],
+        textColor=colors.HexColor("#183153"), fontSize=18, leading=22, spaceAfter=4,
+    ))
+    styles.add(ParagraphStyle(
+        name="RoomExportHeading", parent=styles["Heading2"],
+        textColor=colors.HexColor("#183153"), fontSize=12, leading=15, spaceBefore=10, spaceAfter=5,
+    ))
+    styles.add(ParagraphStyle(
+        name="RoomExportCell", parent=styles["BodyText"], fontSize=8, leading=10,
+    ))
+    styles.add(ParagraphStyle(
+        name="RoomExportLabel", parent=styles["BodyText"], fontSize=8, leading=10,
+        textColor=colors.HexColor("#475569"),
+    ))
+
+    def cell(value, style="RoomExportCell"):
+        text = str(value if value is not None else "-")
+        text = "".join(char if char >= " " or char in "\n\t" else " " for char in text)
+        text = text.encode("latin-1", "replace").decode("latin-1")
+        return Paragraph(escape(text).replace("\n", "<br/>").replace("\t", " "), styles[style])
+
+    room_fields = [
+        ("Room code", 0), ("Room name", 1), ("Assigned people", 2),
+        ("Section", 3), ("Level", 4), ("Status", 5), ("Last check", 6),
+        ("Open tickets", 7), ("Room notes", 8),
+    ]
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row[0], []).append(row)
+
+    story = [
+        Paragraph("HVR Maintenance", styles["RoomExportTitle"]),
+        cell(title),
+        Paragraph(f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["RoomExportLabel"]),
+        Spacer(1, 8),
+    ]
+    for room_rows in grouped.values():
+        room = room_rows[0]
+        room_name = room[1] or f"Room {room[0]}"
+        story.append(cell(f"{room_name} - {room[0]}", "RoomExportHeading"))
+        details = [
+            [cell(label, "RoomExportLabel"), cell(room[index])]
+            for label, index in room_fields
+        ]
+        story.append(Table(details, colWidths=[42 * mm, 136 * mm], style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ])))
+        story.append(Paragraph("Inventory", styles["RoomExportHeading"]))
+        inventory = [[cell(value) for value in (
+            "Item", "Description", "Expected quantity", "Last counted", "Difference",
+        )]]
+        assigned_items = [row for row in room_rows if row[9] is not None]
+        if assigned_items:
+            for row in assigned_items:
+                inventory.append([cell(row[index]) for index in range(9, 14)])
+        else:
+            inventory.append([cell("No inventory assigned")] + [cell("") for _ in range(4)])
+        story.append(Table(inventory, colWidths=[34 * mm, 58 * mm, 30 * mm, 29 * mm, 27 * mm], repeatRows=1, style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ])))
+        story.append(Spacer(1, 8))
+
+    document.build(story)
+    return output.getvalue()
 
 
 def _report_records():
@@ -382,7 +519,23 @@ def download_records(fmt: str):
 @exports.route("/export/<name>/<fmt>")
 @roles_required("ADMIN")
 def download(name: str, fmt: str):
-    if name not in DATASETS or fmt not in ("csv", "xlsx"):
+    if name not in DATASETS:
+        abort(404)
+    if name == "rooms":
+        if fmt not in {"csv", "pdf"}:
+            abort(404)
+        head, rows = _room_export_data()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M")
+        filename = f"hvr-rooms-{stamp}.{fmt}"
+        if fmt == "csv":
+            body, mime = _csv_bytes(head, rows), "text/csv; charset=utf-8"
+        else:
+            body, mime = _room_pdf_bytes(rows, "All room details"), "application/pdf"
+        audit("export", "location", f"all rooms ({fmt}; {len(rows)} rows)")
+        response = Response(body, mimetype=mime)
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+    if fmt not in {"csv", "xlsx"}:
         abort(404)
     head, rows = _data(name)
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
@@ -396,3 +549,24 @@ def download(name: str, fmt: str):
     resp = Response(body, mimetype=mime)
     resp.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     return resp
+
+
+@exports.route("/export/room/<code>/<fmt>")
+@roles_required("ADMIN")
+def download_room(code: str, fmt: str):
+    if fmt not in {"csv", "pdf"}:
+        abort(404)
+    head, rows = _room_export_data(code)
+    if not rows:
+        abort(404)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    safe_code = "".join(char if char.isalnum() or char in "-_." else "_" for char in code)
+    filename = f"hvr-room-{safe_code}-{stamp}.{fmt}"
+    if fmt == "csv":
+        body, mime = _csv_bytes(head, rows), "text/csv; charset=utf-8"
+    else:
+        body, mime = _room_pdf_bytes(rows, f"Room details · {code}"), "application/pdf"
+    audit("export", "location", f"room {code} ({fmt}; {len(rows)} rows)")
+    response = Response(body, mimetype=mime)
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response

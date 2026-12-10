@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
 {% block title %}Rooms | HVR Maintenance{% endblock %}
 
 {% block page %}
@@ -19,6 +20,11 @@
                 {% for key, label in STATUS_LABELS.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
             </select>
         </label>
+        <label class="room-attention-toggle">
+            <input type="checkbox" id="attention-filter" role="switch" aria-label="Show only rooms needing attention">
+            <span class="room-toggle-track" aria-hidden="true"></span>
+            <span>Needs attention only</span>
+        </label>
     </div>
 
     <div class="table-wrap">
@@ -32,7 +38,7 @@
                     <td><a href="{{ url_for('rooms.room_link', code=r.code) }}"><strong>{{ r.name or ('Room ' ~ r.code) }}</strong></a><br><small class="muted">Floorplan ID: {{ r.code }}</small></td>
                     <td>{{ r.section_name }}</td>
                     <td>{{ r.level_name }}</td>
-                    <td><span class="badge {{ r.status }}">{{ STATUS_LABELS.get(r.status, r.status) }}</span></td>
+                    <td>{{ status_badge(r.status) }}</td>
                     <td>{{ r.last_check_at.strftime('%Y-%m-%d') if r.last_check_at else 'Never' }}</td>
                     <td>{{ r.open_tickets }}</td>
                     <td class="row-actions">
@@ -42,7 +48,12 @@
                     </td>
                 </tr>
             {% else %}
-                <tr><td colspan="7" class="empty">No rooms are set up yet. An administrator can add them by uploading a floorplan.</td></tr>
+                <tr class="table-empty-row"><td colspan="7">
+                    <div class="empty-state empty-state-table" role="status">
+                        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-home"/></svg></span>
+                        <div class="empty-state-copy"><strong>No rooms are set up yet</strong><p>Rooms will appear here once they have been added to the floorplan.</p></div>
+                    </div>
+                </td></tr>
             {% endfor %}
             </tbody>
         </table>

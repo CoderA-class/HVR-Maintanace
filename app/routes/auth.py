@@ -1,4 +1,5 @@
 import secrets
+import time
 from functools import wraps
 
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
@@ -9,6 +10,7 @@ from app.db import execute, query_one
 auth = Blueprint("auth", __name__)
 MAX_FAILED_ATTEMPTS = 5
 LOCK_MINUTES = 15
+SESSION_RECHECK_SECONDS = 60
 _GENERIC_ERROR = "Wrong username or password."
 _DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
@@ -67,25 +69,35 @@ def login_required(view):
             if request.path.startswith("/api/"):
                 return jsonify(error="authentication required"), 401
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
-        current_user = query_one(
-            """
-            SELECT u.username, u.full_name, u.is_active, r.code AS role
-            FROM dbo.users u
-            JOIN dbo.roles r ON r.role_id = u.role_id
-            WHERE u.user_id = ?
-            """,
-            (session["user_id"],),
+        now = time.time()
+        checked = session.get("_checked_at", 0)
+        needs_check = (
+            not isinstance(checked, (int, float))
+            or now - checked > SESSION_RECHECK_SECONDS
+            or not session.get("role")
+            or not session.get("username")
         )
-        if current_user is None or not current_user["is_active"]:
-            session.clear()
-            if request.path.startswith("/api/"):
-                return jsonify(error="authentication required"), 401
-            return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
-        session.update(
-            username=current_user["username"],
-            full_name=current_user["full_name"],
-            role=current_user["role"],
-        )
+        if needs_check:
+            current_user = query_one(
+                """
+                SELECT u.username, u.full_name, u.is_active, r.code AS role
+                FROM dbo.users u
+                JOIN dbo.roles r ON r.role_id = u.role_id
+                WHERE u.user_id = ?
+                """,
+                (session["user_id"],),
+            )
+            if current_user is None or not current_user["is_active"]:
+                session.clear()
+                if request.path.startswith("/api/"):
+                    return jsonify(error="authentication required"), 401
+                return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
+            session.update(
+                username=current_user["username"],
+                full_name=current_user["full_name"],
+                role=current_user["role"],
+                _checked_at=now,
+            )
         return view(*args, **kwargs)
 
     return wrapped
@@ -125,7 +137,7 @@ def login():
                 error = _GENERIC_ERROR
                 _audit(None, "login_failed", f"unknown user: {username[:50]}")
             elif user["is_locked"]:
-                error = "Too many failed attempts. Try again in a few minutes."
+                error = "Too many attempts. Try again in 15 minutes."
                 _audit(user["user_id"], "login_blocked")
             elif user["is_active"] and check_password_hash(user["password_hash"], password):
                 execute(
@@ -140,6 +152,7 @@ def login():
                     username=user["username"],
                     full_name=user["full_name"],
                     role=user["role"],
+                    _checked_at=time.time(),
                 )
                 _audit(user["user_id"], "login")
                 return redirect(_safe_next(next_url))

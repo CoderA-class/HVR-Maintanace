@@ -20,6 +20,7 @@
             Phones must be able to reach the server: set <code>APP_BASE_URL</code> in <code>.env</code> to the server's network address.</p>
     </header>
 
+    {% if rooms %}
     <div class="actions no-print">
         <a class="btn primary" href="{{ url_for('rooms.qr_zip') }}" download>Download all (ZIP of PNGs)</a>
         <button type="button" class="btn" onclick="window.print()">Print all</button>
@@ -38,9 +39,14 @@
                 </span>
             </figcaption>
         </figure>
-        {% else %}
-        <p class="empty">No rooms yet.</p>
         {% endfor %}
     </div>
+    {% else %}
+    <div class="empty-state" role="status">
+        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-qr"/></svg></span>
+        <div class="empty-state-copy"><strong>No room QR codes yet</strong><p>Add active rooms before printing or downloading their QR labels.</p></div>
+        <a class="btn small" href="{{ url_for('admin.floorplans') }}">Manage rooms</a>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

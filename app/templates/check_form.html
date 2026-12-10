@@ -2,7 +2,7 @@
 {% block title %}{{ label }} - Room {{ room.code }} | HVR Maintenance{% endblock %}
 
 {% block page %}
-<div class="page">
+<div class="page check-form-page">
     <p class="crumbs"><a class="back-link" href="{{ url_for('dashboard.index', room=room.code) }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to room</a></p>
     <header class="page-heading">
         <h1>{{ label }}: {{ room.name or ('Room ' ~ room.code) }}</h1>
@@ -36,6 +36,7 @@
         <input type="hidden" name="offline_draft_id" value="{{ form.get('offline_draft_id', '') }}">
         <input type="hidden" name="offline_submission_id" value="{{ form.get('offline_submission_id', '') }}">
 
+        <div class="check-form-body">
         {% if kind == 'CONDITION' %}
         <section class="card">
             <h2>How is each item?</h2>
@@ -59,7 +60,10 @@
                 </div>
             </fieldset>
             {% else %}
-            <p class="empty">No condition items are set up yet. Add rows to <code>dbo.condition_items</code>.</p>
+            <div class="empty-state empty-state-compact" role="status">
+                <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+                <div class="empty-state-copy"><strong>No condition items configured</strong><p>An administrator needs to add condition items before this check can be completed.</p></div>
+            </div>
             {% endfor %}
         </section>
 
@@ -93,9 +97,11 @@
             {% endfor %}
         </section>
         {% else %}
-        <p class="empty">No inspection items are set up yet. Run migration 001 or add rows to <code>dbo.inspection_items</code>.</p>
+        <div class="empty-state" role="status">
+            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+            <div class="empty-state-copy"><strong>No inspection items configured</strong><p>An administrator needs to add inspection items before this check can be completed.</p></div>
+        </div>
         {% endfor %}
-        <p class="muted">Every line marked Fail creates a maintenance ticket automatically.</p>
         {% endif %}
 
         <section class="card">
@@ -134,10 +140,13 @@
                 </label>
             </fieldset>
             {% else %}
-            <p class="empty">No inventory is assigned to this room.
+            <div class="empty-state empty-state-compact" role="status">
+                <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-box"/></svg></span>
+                <div class="empty-state-copy"><strong>No room inventory assigned</strong><p>
                 {% if session.get('role') == 'ADMIN' %}
-                <a href="{{ url_for('admin.edit_room', code=room.code) }}">Manage this room's inventory</a>
-                {% else %}Ask an administrator to assign its expected inventory.{% endif %}</p>
+                <a href="{{ url_for('admin.edit_room', code=room.code) }}">Add inventory to this room</a>
+                {% else %}An administrator must assign expected inventory before it can be checked.{% endif %}</p></div>
+            </div>
             {% endfor %}
         </section>
 
@@ -208,6 +217,7 @@
             <textarea name="notes" rows="3" maxlength="1000">{{ form.get('notes', '') }}</textarea>
         </label>
 
+        </div>
         <div class="check-submit">
             <div class="check-progress">
                 <span id="check-progress-label">Complete the required items</span>

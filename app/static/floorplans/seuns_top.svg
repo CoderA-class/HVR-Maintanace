@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 939 698" class="floorplan" data-floor="seuns_top" role="img" aria-label="Seuns – Boonste Vloer" xmlns:c2pa="http://c2pa.org/manifest">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 939 698" class="floorplan" data-floor="seuns_top" role="group" aria-label="Seuns – Boonste Vloer" xmlns:c2pa="http://c2pa.org/manifest">
 <text x="469" y="22" text-anchor="middle" class="fp-title">Seuns – Boonste Vloer</text>
 <g transform="translate(24.0,51.0)">
 <g class="fp-room" data-room="81" data-name="Stoor" tabindex="0" role="button" aria-label="Stoor"><path d="M275.9,182.0 L275.9,288.9 L206.9,288.9 L206.9,182.0Z "/><text x="241" y="235" transform="rotate(-90 241 235)" class="fp-alabel">Stoor</text></g>

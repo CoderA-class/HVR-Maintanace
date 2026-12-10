@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
 {% block title %}Checks & inspections | HVR Maintenance{% endblock %}
 
 {% block page %}
@@ -19,7 +20,6 @@
         <div class="popup-heading">
             <div>
                 <h2 id="checks-filter-title">Filter checks &amp; inspections</h2>
-                <p class="muted">Choose which rooms to show.</p>
             </div>
             <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close filters">
                 <svg aria-hidden="true"><use href="#i-close"/></svg>
@@ -57,6 +57,7 @@
         </button>
     </div>
 
+    {% if total %}
     <div class="progress-cards">
         {% for title, per, done in [('Condition check', cond, cond_done), ('Inspection', insp, insp_done)] %}
         {% set progress = ((done / total * 100)|round|int) if total else 0 %}
@@ -78,35 +79,48 @@
         </section>
         {% endfor %}
     </div>
+    {% else %}
+    <div class="empty-state" role="status">
+        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+        <div class="empty-state-copy"><strong>No rooms to track yet</strong><p>Add active rooms to begin tracking condition checks and inspections.</p></div>
+    </div>
+    {% endif %}
 
     <div class="table-wrap">
-        <table class="table" id="schedule-table">
+        <table class="table schedule-table" id="schedule-table">
             <thead>
                 <tr><th>Room</th><th>Section</th><th>Floor</th><th>Condition check ({{ cond.label }})</th><th>Inspection ({{ insp.label }})</th></tr>
             </thead>
             <tbody>
             {% for r in rows %}
                 <tr data-pending="{{ 'yes' if (not r.condition_done or not r.inspection_done) else 'no' }}">
-                    <td><a href="{{ url_for('rooms.room_link', code=r.code) }}"><strong>{{ r.code }}</strong></a></td>
+                    <td class="schedule-room-cell"><a href="{{ url_for('rooms.room_link', code=r.code) }}"><strong>{{ r.code }}</strong></a><span class="schedule-room-location">{{ r.section_name }} · {{ r.level_name }}</span></td>
                     <td>{{ r.section_name }}</td>
                     <td>{{ r.level_name }}</td>
                     <td class="schedule-result-cell">
+                        <span class="schedule-mobile-label">Condition check</span>
                         {% if r.condition_done %}
-                        <span class="badge ok">Done {{ r.condition_done.strftime('%Y-%m-%d') }}</span>
+                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.condition_done.strftime('%Y-%m-%d') }}</span>
                         <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.condition_check_id) }}" aria-label="View condition check for room {{ r.code }}" title="View check"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
                         {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='condition') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>Start check</a>
-                        {% else %}<span class="badge stale">To do</span>{% endif %}
+                        {% else %}{{ status_badge('stale') }}{% endif %}
                     </td>
                     <td class="schedule-result-cell">
+                        <span class="schedule-mobile-label">Inspection</span>
                         {% if r.inspection_done %}
-                        <span class="badge ok">Done {{ r.inspection_done.strftime('%Y-%m-%d') }}</span>
+                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.inspection_done.strftime('%Y-%m-%d') }}</span>
                         <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.inspection_check_id) }}" aria-label="View inspection for room {{ r.code }}" title="View inspection"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
                         {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='inspection') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>Start inspection</a>
-                        {% else %}<span class="badge stale">To do</span>{% endif %}
+                        {% else %}{{ status_badge('stale') }}{% endif %}
                     </td>
                 </tr>
             {% else %}
-                <tr><td colspan="5" class="empty">No rooms found.</td></tr>
+                <tr class="table-empty-row"><td colspan="5">
+                    <div class="empty-state empty-state-table" role="status">
+                        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+                        <div class="empty-state-copy"><strong>No rooms to show</strong><p>Rooms will appear here when they are available for checks and inspections.</p></div>
+                    </div>
+                </td></tr>
             {% endfor %}
             </tbody>
         </table>

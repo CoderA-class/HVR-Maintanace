@@ -1,5 +1,4 @@
-/* polish.css - load LAST (after theme.css). Calm, professional facilities look.
-   Replaces the chunky "clay" shadows with flat surfaces and a clear button hierarchy. */
+/* polish.css - shared modern workspace surfaces. */
 :root {
     --bg: #f4f7f9; --fg: #17293a; --muted: #5f7285; --rule: #dbe3ea; --panel: #ffffff;
     --accent: #0f6b73; --accent-strong: #0a5259; --accent-soft: #e3f1f2;
@@ -126,13 +125,179 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .modal-actions #act-report { background: #fff7e6; border-color: #e3bf6a; color: var(--warn-ink); box-shadow: none; }
 .modal-actions #act-report:hover { background: #ffeec2; }
 
+/* ---- modern high-contrast finish ---- */
+:root {
+    --bg: #edf1f5;
+    --fg: #17263b;
+    --muted: #66758a;
+    --rule: #cbd5e0;
+    --line: #cbd5e0;
+    --panel: #ffffff;
+    --accent: #087f8c;
+    --accent-strong: #075d68;
+    --accent-soft: #dceff1;
+    --ok: #e2f3e8;
+    --warn: #fff1d1;
+    --bad: #fde6e3;
+    --stale: #e8edf2;
+    --ok-ink: #17613c;
+    --warn-ink: #7c5400;
+    --bad-ink: #a52b24;
+    --stale-ink: #4b5d70;
+    --radius: 5px;
+    --shadow: 0 6px 0 rgba(23, 38, 59, .08), 0 13px 24px rgba(23, 38, 59, .09);
+    --shadow-pressed: inset 0 3px 5px rgba(23, 38, 59, .16);
+}
+
+html, body { min-height: 100%; background: var(--bg); }
+body {
+    color: var(--fg);
+    background-color: var(--bg);
+    background-image: linear-gradient(180deg, #f7f9fb 0, var(--bg) 320px);
+    font-family: Inter, "Segoe UI", system-ui, sans-serif;
+    line-height: 1.55;
+}
+h1, h2, h3 { color: var(--fg); letter-spacing: -.03em; }
+.shell-main { background: transparent; }
+.page-heading h1 { font-size: clamp(24px, 2vw, 30px); letter-spacing: -.04em; }
+.page-heading > p { color: var(--muted); }
+
+.sidebar {
+    background: #fff;
+    border-right: 1px solid var(--rule);
+    box-shadow: 5px 0 0 rgba(23,38,59,.035);
+}
+.side-head { border-bottom-color: var(--rule); }
+.side-foot { border-top-color: var(--rule); }
+.nav-link { border-radius: 3px; }
+.nav-link:hover { background: #edf2f6; color: var(--accent-strong); }
+.nav-link.on, .nav-link[aria-current="page"] {
+    background: #e2eff1;
+    color: var(--accent-strong);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+.nav-link.on .ico, .nav-link[aria-current="page"] .ico { color: var(--accent); }
+.app-header {
+    background: #fff;
+    border-bottom-color: var(--rule);
+    box-shadow: 0 4px 0 rgba(23,38,59,.035);
+}
+
+.card, .table-wrap, .toolbar, .progress-card, .detail-section, .room-qr, .plan-card,
+.dashboard-stat, .recent-reports, .managed-room-card, .modal, .app-popup, .check-submit,
+.maintenance-summary, .room-action-card, .qr-tile {
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+}
+.dashboard-stat-icon, .maintenance-summary .dashboard-stat-icon, .section-icon, .account-tool-icon { border-radius: 4px; }
+.card, .detail-section, .room-qr, .progress-card, .managed-room-card, .dashboard-stat,
+.recent-reports, .maintenance-summary, .room-action-card { transition: box-shadow .18s ease, transform .18s ease; }
+.managed-room-card:hover, .room-action-card:hover, .maintenance-summary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 0 rgba(23,38,59,.09), 0 18px 30px rgba(23,38,59,.15);
+}
+.table-wrap { overflow-x: auto; }
+.table th { background: #e8edf3; color: #52647a; }
+.table tbody tr:hover { background: #f2f6f9; }
+.table td, .table th { border-bottom-color: #e1e7ed; }
+.toolbar { padding: 14px; }
+.empty-state {
+    border: 1px dashed #aebdcb;
+    border-radius: 4px;
+    background: #f8fafc;
+    color: var(--muted);
+}
+.empty-state-icon { background: #e2eff1; color: var(--accent); border-radius: 4px; }
+.empty-state-copy strong { color: var(--fg); }
+
+.btn, .icon-btn {
+    border: 1px solid #b9c6d3;
+    border-radius: 4px;
+    background: #fff;
+    color: #263a53;
+    box-shadow: 0 3px 0 #c5d0dc, 0 6px 12px rgba(23,38,59,.09);
+    font-weight: 700;
+    transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.btn:hover:not(:disabled), .icon-btn:hover:not(:disabled) {
+    border-color: #8da3b7;
+    background: #f2f6f9;
+    color: var(--accent-strong);
+    box-shadow: 0 4px 0 #b7c5d2, 0 9px 16px rgba(23,38,59,.14);
+    transform: translateY(-1px) !important;
+}
+.btn:active:not(:disabled), .icon-btn:active:not(:disabled) { box-shadow: var(--shadow-pressed); transform: translateY(1px) !important; }
+.btn.primary, .btn.primary:hover {
+    border-color: #075d68;
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 3px 0 #064b54, 0 7px 14px rgba(7,93,104,.23);
+}
+.btn.primary:hover { background: var(--accent-strong); }
+.btn.success { border-color: #17613c; background: #1f7a4d; color: #fff; box-shadow: 0 3px 0 #145434, 0 6px 12px rgba(23,97,60,.18); }
+.btn.warn { border-color: #d8b653; background: #fff5d9; color: var(--warn-ink); }
+.btn.danger { border-color: #d9968d; background: #fff; color: var(--bad-ink); }
+.back-link { box-shadow: none; }
+
+input[type="text"], input[type="search"], input[type="number"], input[type="date"],
+input[type="password"], input[type="email"], select, textarea {
+    border: 1px solid #b9c6d3;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: inset 0 -2px 0 #e7ecf1;
+}
+input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(8,127,140,.16);
+}
+.field > span, .field > label { color: #364a62; font-weight: 700; }
+.notice, .form-error, .flash { border-radius: 4px; box-shadow: 0 4px 0 rgba(23,38,59,.07), 0 8px 16px rgba(23,38,59,.08); }
+.seg, .room-category-tabs, .admin-tabs {
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    background: #e5ebf1;
+    box-shadow: inset 0 2px 3px rgba(23,38,59,.08);
+}
+.seg-btn[aria-pressed="true"], .room-category-tabs [aria-selected="true"], .admin-tabs [aria-selected="true"] {
+    border-radius: 3px;
+    background: #fff;
+    color: var(--accent-strong);
+    box-shadow: 0 2px 0 rgba(23,38,59,.12), 0 3px 7px rgba(23,38,59,.08);
+}
+.choice { border-radius: 4px; background: #fff; box-shadow: 0 2px 0 rgba(23,38,59,.07); }
+.choice:has(input:checked) { box-shadow: inset 3px 0 0 currentColor, 0 3px 0 rgba(23,38,59,.08); }
+.badge { border: 1px solid rgba(23,38,59,.08); border-radius: 3px; box-shadow: none; }
+
+.dash-bar, .dash .plan {
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    background: #fff;
+    box-shadow: var(--shadow);
+}
+.dash-title { color: var(--fg); }
+.dash .plan { padding: 12px; }
+.detail-section, .room-qr { background: #fff; }
+.modal { box-shadow: 0 16px 0 rgba(15,28,44,.12), 0 28px 60px rgba(15,28,44,.3); }
+.modal::backdrop { background: rgba(15,28,44,.62); backdrop-filter: blur(2px); }
+.room-action-card { border-radius: 4px; }
+.room-action-card:hover { border-color: #8baab4; }
+.room-action-panel .room-qr { box-shadow: var(--shadow); }
+.room-hover-edit { border: 1px solid #d1ad48; border-radius: 4px; background: #ffdf79; box-shadow: 0 3px 0 #c79d31, 0 6px 10px rgba(23,38,59,.15); }
+
+@media (prefers-reduced-motion: reduce) {
+    .card, .btn, .icon-btn, .managed-room-card, .room-action-card, .maintenance-summary { transition: none !important; }
+}
+
 /* ---- floorplan ---- */
 .plan .fp-room[data-status="ok"] path { fill: #bfe3cc; }
 .plan .fp-room[data-status="warn"] path { fill: #f6d98a; }
 .plan .fp-room[data-status="bad"] path { fill: #f0a79f; }
 .plan .fp-room[data-status="stale"] path { fill: #d3d9e1; }
 .plan .fp-room:hover path { stroke: var(--accent-strong); stroke-width: 3; }
-.room-hover-edit { background: var(--accent); border-color: var(--accent); color: #fff; }
+.room-hover-edit { border-color: #d1ad48; background: #ffdf79; color: #4a4838; }
 
 /* ---- login ---- */
 .login-card { border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 12px 40px rgba(23,41,58,.12); }

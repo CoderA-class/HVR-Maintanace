@@ -1,9 +1,11 @@
 import os
 import re
+import threading
 from contextlib import contextmanager
 from functools import lru_cache
 
 import psycopg
+from psycopg_pool import ConnectionPool
 try:
     import pyodbc
 except ImportError:  # Supabase-only deployment
@@ -28,6 +30,10 @@ _CURRENT_MONTH_START = re.compile(
     re.IGNORECASE,
 )
 _TOP_OUTPUT = re.compile(r"\bRETURNING\s+INSERTED\.", re.IGNORECASE)
+
+_pool: ConnectionPool | None = None
+_pool_url: str | None = None
+_pool_lock = threading.Lock()
 
 
 class DatabaseConfigurationError(RuntimeError):
@@ -69,6 +75,82 @@ def _env_bool(name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be a boolean value")
 
 
+def _supabase_url() -> str:
+    connection_string = os.getenv("SUPABASE_DB_URL", "").strip()
+    if not connection_string:
+        raise DatabaseConfigurationError(
+            "SUPABASE_DB_URL must be set when DATABASE_BACKEND='supabase'."
+        )
+    if not connection_string.lower().startswith(("postgresql://", "postgres://")):
+        raise DatabaseConfigurationError(
+            "SUPABASE_DB_URL must be a PostgreSQL connection URI."
+        )
+    return connection_string
+
+
+def _get_pool() -> ConnectionPool:
+    global _pool, _pool_url
+    url = _supabase_url()
+    timeout = int(os.getenv("SUPABASE_DB_TIMEOUT", "30"))
+    if timeout <= 0:
+        raise ValueError("Connection timeout must be a positive integer")
+    with _pool_lock:
+        if _pool is None or _pool_url != url:
+            if _pool is not None:
+                _pool.close()
+            _pool = ConnectionPool(
+                url,
+                min_size=2,
+                max_size=10,
+                max_idle=120,
+                max_lifetime=1800,
+                timeout=timeout,
+                kwargs={
+                    "sslmode": "require",
+                    "prepare_threshold": None,
+                    "autocommit": True,
+                    "keepalives": 1,
+                    "keepalives_idle": 30,
+                    "keepalives_interval": 10,
+                    "keepalives_count": 3,
+                },
+                open=True,
+            )
+            _pool_url = url
+        return _pool
+
+
+def close_pool() -> None:
+    global _pool, _pool_url
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+            _pool_url = None
+
+
+def _acquire(backend: str):
+    if backend == "supabase":
+        return _get_pool().getconn()
+    return get_connection(backend=backend)
+
+
+def _release(conn, backend: str) -> None:
+    if backend == "supabase":
+        try:
+            _get_pool().putconn(conn)
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    else:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def get_connection(timeout: int | None = None, *, backend: str | None = None):
     backend = backend or database_backend()
     timeout_variable = "SUPABASE_DB_TIMEOUT" if backend == "supabase" else "MSSQL_TIMEOUT"
@@ -79,15 +161,7 @@ def get_connection(timeout: int | None = None, *, backend: str | None = None):
         raise ValueError("Connection timeout must be a positive integer")
 
     if backend == "supabase":
-        connection_string = os.getenv("SUPABASE_DB_URL", "").strip()
-        if not connection_string:
-            raise DatabaseConfigurationError(
-                "SUPABASE_DB_URL must be set when DATABASE_BACKEND='supabase'."
-            )
-        if not connection_string.lower().startswith(("postgresql://", "postgres://")):
-            raise DatabaseConfigurationError(
-                "SUPABASE_DB_URL must be a PostgreSQL connection URI."
-            )
+        connection_string = _supabase_url()
         return psycopg.connect(
             connection_string,
             connect_timeout=connection_timeout,
@@ -255,16 +329,22 @@ def _rows(cursor) -> list[dict]:
 
 def query_all(sql: str, params: tuple = ()) -> list[dict]:
     backend = database_backend()
-    conn = get_connection()
-    try:
-        cur = _Cursor(conn.cursor(), backend)
-        cur.execute(sql, params)
-        return _rows(cur)
-    finally:
+    attempts = 2 if backend == "supabase" else 1
+    for attempt in range(attempts):
+        conn = _acquire(backend)
         try:
-            conn.close()
-        except Exception:
-            pass
+            cur = _Cursor(conn.cursor(), backend)
+            cur.execute(sql, params)
+            return _rows(cur)
+        except psycopg.OperationalError:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if attempt + 1 >= attempts:
+                raise
+        finally:
+            _release(conn, backend)
 
 
 def query_one(sql: str, params: tuple = ()) -> dict | None:
@@ -274,31 +354,33 @@ def query_one(sql: str, params: tuple = ()) -> dict | None:
 
 def execute(sql: str, params: tuple = ()) -> int:
     backend = database_backend()
-    conn = get_connection()
+    conn = _acquire(backend)
     try:
         cur = _Cursor(conn.cursor(), backend)
         cur.execute(sql, params)
         count = cur.rowcount
-        conn.commit()
+        if not getattr(conn, "autocommit", False):
+            conn.commit()
         return count
     except Exception:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
+        if not getattr(conn, "autocommit", False):
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         raise
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        _release(conn, backend)
 
 
 @contextmanager
 def transaction():
     """Yield a cursor and commit the transaction only after the block succeeds."""
     backend = database_backend()
-    conn = get_connection()
+    conn = _acquire(backend)
+    previous_autocommit = getattr(conn, "autocommit", False)
+    if backend == "supabase" and previous_autocommit:
+        conn.autocommit = False
     try:
         cur = _Cursor(conn.cursor(), backend)
         yield cur
@@ -310,7 +392,9 @@ def transaction():
             pass
         raise
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        if backend == "supabase" and previous_autocommit:
+            try:
+                conn.autocommit = True
+            except Exception:
+                pass
+        _release(conn, backend)

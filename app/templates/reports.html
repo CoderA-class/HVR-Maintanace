@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
 {% block title %}Reports | HVR Maintenance{% endblock %}
 
 {% block page %}
@@ -29,7 +30,6 @@
         <div class="popup-heading">
             <div>
                 <h2 id="reports-filter-title">Filter reports</h2>
-                <p class="muted">Narrow records by date, room, type, or status.</p>
             </div>
             <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close filters">
                 <svg aria-hidden="true"><use href="#i-close"/></svg>
@@ -88,28 +88,34 @@
             <tbody>
             {% for record in records %}
                 <tr>
-                    <td>{{ record.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td>
-                    <td>{{ report_types[record.record_type] }}</td>
-                    <td>{{ record.room }}</td>
-                    <td>{{ record.person or record.submitted_by or '—' }}</td>
-                    <td>{{ record.summary or '—' }}</td>
-                    <td><span class="badge {{ 'ok' if record.status == 'Submitted' or record.status == 'DONE' else ('warn' if record.status == 'IN_PROGRESS' else 'bad') }}">{{ record.status.replace('_', ' ')|title }}</span></td>
-                    <td>
+                    <td class="report-date">{{ record.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td class="report-type">{{ report_types[record.record_type] }}</td>
+                    <td class="report-room">{{ record.room }}</td>
+                    <td class="report-extra">{{ record.person or record.submitted_by or '—' }}</td>
+                    <td class="report-extra report-summary">{{ record.summary or '—' }}</td>
+                    <td class="report-extra">{{ status_badge(record.status) }}</td>
+                    <td class="report-view-cell">
                         {% if record.record_type == 'TICKET' %}
                         <a class="icon-btn view-record-button" href="{{ url_for('maintenance.list_tickets', show=record.status) }}"
                            aria-label="View problem report #{{ record.record_id }}" title="View problem report #{{ record.record_id }}">
-                            <svg aria-hidden="true"><use href="#i-eye"/></svg>
+                            <svg aria-hidden="true"><use href="#i-eye"/></svg><span class="report-view-label">View</span>
                         </a>
                         {% else %}
                         <a class="icon-btn view-record-button" href="{{ url_for('checks.check_report', check_id=record.record_id) }}"
                            aria-label="View check #{{ record.record_id }}" title="View check #{{ record.record_id }}">
-                            <svg aria-hidden="true"><use href="#i-eye"/></svg>
+                            <svg aria-hidden="true"><use href="#i-eye"/></svg><span class="report-view-label">View</span>
                         </a>
                         {% endif %}
                     </td>
                 </tr>
             {% else %}
-                <tr><td colspan="7" class="empty">No records match these filters.</td></tr>
+                <tr class="table-empty-row"><td colspan="7">
+                    <div class="empty-state empty-state-table" role="status">
+                        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-search"/></svg></span>
+                        <div class="empty-state-copy"><strong>No matching reports</strong><p>Try a different date range or remove some filters.</p></div>
+                        <a class="btn small" href="{{ url_for('exports.index') }}">Clear filters</a>
+                    </div>
+                </td></tr>
             {% endfor %}
             </tbody>
         </table>

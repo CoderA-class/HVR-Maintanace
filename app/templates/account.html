@@ -6,7 +6,6 @@
     <header class="page-heading">
         <p class="eyebrow">{{ 'Administrator' if is_admin else 'Your workspace' }}</p>
         <h1>{{ 'Account' if is_admin else 'My account' }}</h1>
-        <p class="muted">Update your profile and review recent checks and inspections.</p>
     </header>
 
     <section class="card account-profile-card">
@@ -30,7 +29,6 @@
         <div class="modal-head">
             <div>
                 <h2 id="profile-edit-title">Edit profile</h2>
-                <p class="muted">Update the name shown on your account.</p>
             </div>
             <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog">
                 <svg aria-hidden="true"><use href="#i-close"/></svg>
@@ -53,7 +51,7 @@
 
     <section class="admin-section">
         <div class="section-heading">
-            <div><h2>{{ 'Recent checks and inspections' if is_admin else 'My recent checks and inspections' }}</h2><p class="muted">Open or download a completed room check or inspection.</p></div>
+            <div><h2>{{ 'Recent checks and inspections' if is_admin else 'My recent checks and inspections' }}</h2></div>
         </div>
         <div class="table-wrap">
             <table class="table">
@@ -69,7 +67,12 @@
                         <td><a href="{{ url_for('checks.check_report', check_id=check.check_id) }}">View / download</a></td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="{{ 6 if is_admin else 5 }}" class="empty">No completed checks recorded yet.</td></tr>
+                    <tr class="table-empty-row"><td colspan="{{ 6 if is_admin else 5 }}">
+                        <div class="empty-state empty-state-table" role="status">
+                            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+                            <div class="empty-state-copy"><strong>No completed checks yet</strong><p>Submitted inspections and condition checks will appear here.</p></div>
+                        </div>
+                    </td></tr>
                 {% endfor %}
                 </tbody>
             </table>

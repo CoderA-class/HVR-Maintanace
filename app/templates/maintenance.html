@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
 {# One small POST form per action: label says what will happen, icon reinforces it. #}
 {% macro ticket_btn(t, status, label, icon, tone) %}
 <form method="post" action="{{ url_for('maintenance.set_status', ticket_id=t.ticket_id) }}">
@@ -18,7 +19,6 @@
     <header class="page-heading">
         <p class="eyebrow">Admin workspace</p>
         <h1>Maintenance</h1>
-        <p class="muted">Problems reported by staff, plus every failed inspection line. Move each ticket forward as work happens.</p>
     </header>
 
     <div class="seg" role="group" aria-label="Filter tickets">
@@ -37,7 +37,7 @@
                 <tr>
                     <td><a href="{{ url_for('rooms.room_link', code=t.room) }}" title="Open room {{ t.room }}"><strong>{{ t.room }}</strong></a></td>
                     <td>{{ t.title }}{% if t.description %}<br><small class="muted">{{ t.description }}</small>{% endif %}</td>
-                    <td><span class="badge {{ TICKET_BADGE.get(t.status, 'stale') }}">{{ TICKET_LABELS.get(t.status, t.status) }}</span></td>
+                    <td>{{ status_badge(t.status) }}</td>
                     <td>{{ t.created_at.strftime('%Y-%m-%d') if t.created_at else '-' }}{% if t.resolved_at %}<br><small class="muted">Resolved {{ t.resolved_at.strftime('%Y-%m-%d') }}</small>{% endif %}</td>
                     <td>{{ t.reported_by or '-' }}</td>
                     {% if can_write %}
@@ -58,7 +58,15 @@
                     {% endif %}
                 </tr>
             {% else %}
-                <tr><td colspan="6" class="empty">No tickets here. Problems reported on a room or failed in an inspection show up in this list.</td></tr>
+                <tr class="table-empty-row"><td colspan="{{ 6 if can_write else 5 }}">
+                    <div class="empty-state empty-state-table" role="status">
+                        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-wrench"/></svg></span>
+                        <div class="empty-state-copy">
+                            <strong>{% if show == 'DONE' %}No completed requests{% elif show == 'all' %}No maintenance requests yet{% else %}No active requests{% endif %}</strong>
+                            <p>{% if show == 'DONE' %}Completed requests will appear here once they are closed.{% elif show == 'all' %}Reported room issues will appear here.{% else %}Newly reported issues will appear in the active queue.{% endif %}</p>
+                        </div>
+                    </div>
+                </td></tr>
             {% endfor %}
             </tbody>
         </table>

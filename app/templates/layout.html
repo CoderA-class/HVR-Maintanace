@@ -1,37 +1,37 @@
 {% extends 'base.html' %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css', v=7) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=12) }}">
 {% block page_head %}{% endblock %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css', v=3) }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/polish.css', v=3) }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/mobile.css', v=1) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/mobile.css', v=22) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-app.css', v=10) }}">
 {% endblock %}
 
 {% block content %}
 {% if session.get('role') == 'ADMIN' %}
 {% set nav = [
     ('dashboard.', url_for('dashboard.index'), 'dashboard', 'Dashboard'),
-    ('checks.', url_for('checks.schedule'), 'clipboard-check', 'Checks & inspections'),
+    ('checks.', url_for('checks.schedule'), 'clipboard-check', 'Checks'),
     ('maintenance.', url_for('maintenance.list_tickets'), 'wrench', 'Maintenance'),
     ('exports.', url_for('exports.index'), 'download', 'Reports'),
-] %}
-{% set nav = nav + [
     ('admin.', url_for('admin.floorplans'), 'home', 'Manage rooms'),
+    ('inventory.', url_for('inventory.overview'), 'box', 'Inventory'),
     ('admin.users', url_for('admin.users'), 'users', 'Manage users'),
-    ('account.', url_for('account.home'), 'user', 'Account')
+    ('admin.checklists', url_for('admin.checklists'), 'check', 'Checklist items')
 ] %}
 {% else %}
 {% set nav = [
-    ('dashboard.', url_for('dashboard.index'), 'dashboard', 'Room dashboard'),
-    ('account.', url_for('account.home'), 'user', 'My account')
+    ('dashboard.', url_for('dashboard.index'), 'dashboard', 'Dashboard')
 ] %}
 {% endif %}
+{% set account_item = ('account.', url_for('account.home'), 'user', 'Account') %}
+{% set page_items = nav + [account_item] %}
 {% if session.get('role') == 'ADMIN' %}
-{% set bar_items = nav[:4] %}
-{% set more_items = nav[4:] %}
+{% set bar_items = [nav[0], nav[1], nav[3]] %}
+{% set more_items = [nav[2], nav[4], nav[5], nav[6], nav[7], account_item] %}
 {% else %}
-{% set bar_items = nav %}
+{% set bar_items = [nav[0], account_item] %}
 {% set more_items = [] %}
 {% endif %}
 {% macro active(prefix) -%}
@@ -48,9 +48,11 @@
     'maintenance.list_tickets': 'Maintenance',
     'exports.index': 'Reports',
     'admin.floorplans': 'Manage rooms',
+    'inventory.overview': 'Inventory',
     'admin.edit_room': 'Edit room',
     'admin.users': 'Manage users',
     'admin.edit_user': 'Edit user',
+    'admin.checklists': 'Checklist items',
     'account.home': 'Account',
     'rooms.list_rooms': 'Rooms',
     'rooms.room_link': 'Room details',
@@ -58,6 +60,7 @@
     'rooms.qr_sheet': 'QR codes',
     'rooms.qr_label': 'QR label'
 } %}
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M8 4H5v17h14V4h-3"/><path d="M9 2h6v4H9zM8 13l2.5 2.5L16 10"/></symbol>
@@ -65,6 +68,7 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-tools" viewBox="0 0 24 24"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4L14 13l-3-3z"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4L8 8M5 15v5h14v-5"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
@@ -84,6 +88,7 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></symbol>
     <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M8 3v5H3m13-5v5h5M3 16h5v5m8 0v-5h5"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
     {% include 'icons.html' %}
 </svg>
 <div class="shell">
@@ -101,6 +106,7 @@
                 {% elif prefix == 'admin.users' %}
                     {% set on = request.endpoint in ['admin.users', 'admin.edit_user'] %}
                 {% endif %}
+                {% if session.get('role') == 'ADMIN' and loop.index == 5 %}<li class="nav-section-label" aria-hidden="true">Administration</li>{% endif %}
                 <li>
                     <a class="nav-link{% if on %} on{% endif %}" href="{{ href }}" title="{{ label }}"{% if on %} aria-current="page"{% endif %}>
                         <span class="ico" aria-hidden="true"><svg class="nav-icon"><use href="#i-{{ glyph }}"/></svg></span><span class="lbl">{{ label }}</span>
@@ -111,10 +117,10 @@
         </nav>
 
         <div class="side-foot">
-            <div class="who" title="{{ session.get('role') }}">
+            <a class="who{% if request.endpoint and request.endpoint.startswith('account.') %} on{% endif %}" href="{{ url_for('account.home') }}" title="Account">
                 <span class="ico" aria-hidden="true"><svg class="nav-icon"><use href="#i-user"/></svg></span>
-                <span class="lbl">{{ session.get('full_name') or session.get('username') }}<small>{{ session.get('role') }}</small></span>
-            </div>
+                <span class="lbl">{{ session.get('full_name') or session.get('username') }}<small>Account · {{ session.get('role') }}</small></span>
+            </a>
             <form method="post" action="{{ url_for('auth.logout') }}">
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                 <button type="submit" class="nav-link signout" title="Sign out">
@@ -124,7 +130,7 @@
         </div>
     </aside>
 
-    <div class="shell-main" data-current-user-id="{{ session.get('user_id') }}">
+    <div class="shell-main" id="main-content" tabindex="-1" data-current-user-id="{{ session.get('user_id') }}">
         <header class="app-header">
             <img class="app-header-logo" src="{{ url_for('static', filename='img/logo-mark.svg', v=1) }}" alt="" width="30" height="30">
             <div class="app-header-page">
@@ -137,6 +143,12 @@
                         aria-label="Enter fullscreen view" title="Enter fullscreen view" aria-pressed="false">
                     <svg aria-hidden="true"><use id="fullscreen-icon" href="#i-expand"/></svg>
                 </button>
+                <form method="post" action="{{ url_for('auth.logout') }}" class="header-logout">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                    <button type="submit" class="icon-btn mobile-logout" aria-label="Sign out" title="Sign out">
+                        <svg aria-hidden="true"><use href="#i-logout"/></svg><span>Sign out</span>
+                    </button>
+                </form>
             </div>
         </header>
         <div id="offline-sync-status" class="offline-sync-status" role="status" aria-live="polite" hidden></div>
@@ -154,42 +166,84 @@
 {% for prefix, href, glyph, label in more_items %}
     {% if active(prefix)|trim == '1' %}{% set more_on.v = true %}{% endif %}
 {% endfor %}
-<nav class="mbar" aria-label="Primary">
+<nav class="mbar{% if session.get('role') == 'ADMIN' %} mbar-admin{% endif %}" aria-label="Primary">
     {% for prefix, href, glyph, label in bar_items %}
     {% set on = active(prefix)|trim == '1' %}
     <a href="{{ href }}" class="mbar-item{% if on %} on{% endif %}"{% if on %} aria-current="page"{% endif %}>
         <svg aria-hidden="true"><use href="#i-{{ glyph }}"/></svg>
         <span>{{ {'Checks & inspections': 'Checks', 'Room dashboard': 'Dashboard', 'My account': 'Account'}.get(label, label) }}</span>
     </a>
+    {% if (session.get('role') == 'ADMIN' and loop.index == 2) or (session.get('role') != 'ADMIN' and loop.first) %}
+    <button type="button" class="mbar-item mbar-action" id="mobile-action-open"
+            aria-label="Start an inspection or condition check" aria-haspopup="dialog" aria-controls="mobile-action-sheet">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg><span>Check</span>
+    </button>
+    {% endif %}
     {% endfor %}
     {% if more_items %}
-    <button type="button" class="mbar-item{% if more_on.v %} on{% endif %}" id="more-open"
-            aria-haspopup="dialog" aria-controls="more-sheet">
-        <svg aria-hidden="true"><use href="#i-more"/></svg><span>More</span>
+    <button type="button" class="mbar-item mbar-item-pages{% if more_on.v %} on{% endif %}" id="pages-open"
+            aria-label="Open pages" title="Pages" aria-haspopup="dialog" aria-controls="pages-sheet">
+        <svg aria-hidden="true"><use href="#i-more"/></svg><span>Pages</span>
     </button>
-    {% else %}
-    <form method="post" action="{{ url_for('auth.logout') }}" class="mbar-form">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <button type="submit" class="mbar-item">
-            <svg aria-hidden="true"><use href="#i-logout"/></svg><span>Sign out</span>
-        </button>
-    </form>
     {% endif %}
 </nav>
 
+<dialog id="mobile-action-sheet" class="sheet mobile-action-sheet" aria-labelledby="mobile-action-title"
+        data-room-start-url="{{ url_for('rooms.room_start', code='__ROOM__') }}">
+    <div class="sheet-head">
+        <h2 id="mobile-action-title">Start a room check</h2>
+        <button type="button" class="icon-btn" id="mobile-action-close" aria-label="Close">
+            <svg aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+    </div>
+    <div id="mobile-action-options" class="mobile-action-options">
+        <p class="muted mobile-camera-note">For live scanning, your browser will ask to use the camera. It is only used to read a room QR code; you can also enter the room number instead.</p>
+        <button type="button" class="btn primary" id="mobile-scan-open">
+            <svg aria-hidden="true"><use href="#i-camera"/></svg>Scan QR code
+        </button>
+        <button type="button" class="btn" id="mobile-room-open">
+            <svg aria-hidden="true"><use href="#i-search"/></svg>Enter room number
+        </button>
+    </div>
+    <section id="mobile-scan-panel" class="mobile-action-panel" hidden>
+        <video id="mobile-qr-video" class="mobile-qr-video" playsinline muted hidden></video>
+        <p id="mobile-qr-status" class="form-error" role="status" hidden></p>
+        <form method="post" action="{{ url_for('rooms.scan_qr') }}" enctype="multipart/form-data" class="mobile-qr-upload">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field">
+                <span>Use camera or choose a QR photo</span>
+                <input type="file" name="qr_image" accept="image/*" capture="environment" required>
+            </label>
+            <button type="submit" class="btn">Scan photo</button>
+        </form>
+        <button type="button" class="btn mobile-action-back" data-action-back>Back</button>
+    </section>
+    <section id="mobile-room-panel" class="mobile-action-panel" hidden>
+        <form method="post" action="{{ url_for('rooms.lookup_room') }}" class="stack mobile-room-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field">
+                <span>Room number</span>
+                <input type="text" name="room_code" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,29}"
+                       autocomplete="off" autocapitalize="characters" required autofocus>
+            </label>
+            <button type="submit" class="btn primary">Open room</button>
+        </form>
+        <button type="button" class="btn mobile-action-back" data-action-back>Back</button>
+    </section>
+</dialog>
+
 {% if more_items %}
-<dialog id="more-sheet" class="sheet" aria-labelledby="more-title">
+<dialog id="pages-sheet" class="sheet pages-sheet" aria-labelledby="pages-title">
     <div class="sheet-head">
         <div>
-            <h2 id="more-title">{{ session.get('full_name') or session.get('username') }}</h2>
-            <p class="muted">{{ session.get('role')|title }}</p>
+            <h2 id="pages-title">Pages</h2>
         </div>
-        <button type="button" class="icon-btn" id="more-close" aria-label="Close menu">
+        <button type="button" class="icon-btn" id="pages-close" aria-label="Close pages">
             <svg aria-hidden="true"><use href="#i-close"/></svg>
         </button>
     </div>
     <ul class="sheet-list">
-        {% for prefix, href, glyph, label in more_items %}
+        {% for prefix, href, glyph, label in page_items %}
         <li>
             <a href="{{ href }}" class="sheet-link{% if active(prefix)|trim == '1' %} on{% endif %}">
                 <span class="sheet-ico"><svg aria-hidden="true"><use href="#i-{{ glyph }}"/></svg></span>
@@ -199,18 +253,26 @@
         </li>
         {% endfor %}
     </ul>
-    <form method="post" action="{{ url_for('auth.logout') }}">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <button type="submit" class="btn danger sheet-signout">
-            <svg aria-hidden="true"><use href="#i-logout"/></svg>Sign out
-        </button>
-    </form>
 </dialog>
 {% endif %}
 
+<dialog id="action-confirm-dialog" class="modal confirm-dialog" role="alertdialog" aria-modal="true"
+        aria-labelledby="action-confirm-title" aria-describedby="action-confirm-message">
+    <form method="dialog" class="confirm-dialog-content">
+        <div class="modal-head">
+            <h2 id="action-confirm-title">Confirm this change</h2>
+        </div>
+        <p id="action-confirm-message"></p>
+        <div class="confirm-actions">
+            <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
+            <button type="submit" value="confirm" class="btn danger" id="action-confirm-accept">Confirm change</button>
+        </div>
+    </form>
+</dialog>
+
 <script src="{{ url_for('static', filename='JS/offline-store.js', v=1) }}"></script>
-<script src="{{ url_for('static', filename='JS/app.js', v=5) }}"></script>
-<script src="{{ url_for('static', filename='JS/mobile.js', v=1) }}"></script>
+<script src="{{ url_for('static', filename='JS/app.js', v=16) }}"></script>
+<script src="{{ url_for('static', filename='JS/mobile.js', v=5) }}"></script>
 {% block page_scripts %}{% endblock %}
-<script src="{{ url_for('static', filename='JS/offline.js', v=4) }}"></script>
+<script src="{{ url_for('static', filename='JS/offline.js', v=5) }}"></script>
 {% endblock %}

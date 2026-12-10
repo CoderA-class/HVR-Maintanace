@@ -534,33 +534,32 @@ def edit_room(code: str):
             flash(f"Inventory item added to room {code}.", "ok")
             return redirect(url_for("admin.edit_room", code=code))
 
-        name = request.form.get("name", "").strip()
-        occupant_name = request.form.get("occupant_name", "").strip()
-        expected = {}
-        inventory_error = None
-        for item in inventory:
-            raw = request.form.get(f"exp_{item['id']}", "").strip()
-            if not raw:
-                expected[item["id"]] = None
-            elif raw.isdigit() and len(raw) <= 5 and int(raw) < 100000:
-                expected[item["id"]] = int(raw)
-            else:
-                inventory_error = f"Enter a valid expected quantity for {item['name']}."
-                break
-        if not name or len(name) > 100:
-            flash("Enter a room name of up to 100 characters.", "bad")
-        elif len(occupant_name) > 100:
-            flash("The assigned occupant must be 100 characters or fewer.", "bad")
-        elif inventory_error:
-            flash(inventory_error, "bad")
-        else:
-            with transaction() as cursor:
-                cursor.execute(
-                    "UPDATE dbo.locations SET name = ?, occupant_name = ? WHERE location_id = ?",
-                    name,
-                    occupant_name or None,
-                    room["location_id"],
+        if action == "save_inventory":
+            expected = {}
+            inventory_error = None
+            for item in inventory:
+                item_id = item["id"]
+                if request.form.get(f"remove_inventory_{item_id}") == "1":
+                    expected[item_id] = None
+                    continue
+                raw = request.form.get(f"inventory_qty_{item_id}", "").strip()
+                if not raw.isascii() or not raw.isdigit() or len(raw) > 5 or int(raw) >= 100000:
+                    inventory_error = f"Enter a whole-number quantity from 0 to 99,999 for {item['name']}, or select Remove."
+                    break
+                expected[item_id] = int(raw)
+            if inventory_error:
+                flash(inventory_error, "bad")
+                for item in inventory:
+                    item["expected"] = request.form.get(f"inventory_qty_{item['id']}", "")
+                    item["removing"] = request.form.get(f"remove_inventory_{item['id']}") == "1"
+                return render_template(
+                    "admin_room_edit.html",
+                    room=room,
+                    inventory=inventory,
+                    available_inventory=available_inventory,
                 )
+
+            with transaction() as cursor:
                 for item_type_id, qty in expected.items():
                     if qty is None:
                         cursor.execute(
@@ -570,27 +569,41 @@ def edit_room(code: str):
                         )
                     else:
                         cursor.execute(
-                            """
-                            MERGE dbo.location_inventory AS target
-                            USING (SELECT ? AS location_id, ? AS item_type_id, ? AS qty) AS source
-                            ON target.location_id = source.location_id
-                               AND target.item_type_id = source.item_type_id
-                            WHEN MATCHED THEN UPDATE SET expected_qty = source.qty
-                            WHEN NOT MATCHED THEN
-                                INSERT (location_id, item_type_id, expected_qty)
-                                VALUES (source.location_id, source.item_type_id, source.qty);
-                            """,
+                            "UPDATE dbo.location_inventory SET expected_qty = ? WHERE location_id = ? AND item_type_id = ?",
+                            qty,
                             room["location_id"],
                             item_type_id,
-                            qty,
                         )
-            audit("room_metadata_updated", "location", f"{code}: {name}; inventory updated")
-            flash(f"Room details and inventory saved for {code}.", "ok")
+            audit("room_inventory_updated", "location", f"{code}: {len(expected)} inventory items")
+            flash(f"Inventory saved for room {code}.", "ok")
+            return redirect(url_for("admin.edit_room", code=code) + "#inventory")
+
+        if action != "save_room":
+            abort(400)
+
+        name = request.form.get("name", "").strip()
+        occupant_name = "\n".join(
+            person.strip()
+            for person in request.form.get("occupant_name", "").splitlines()
+            if person.strip()
+        )
+        if not name or len(name) > 100:
+            flash("Enter a room name of up to 100 characters.", "bad")
+        elif len(occupant_name) > 500:
+            flash("Assigned people must be 500 characters or fewer.", "bad")
+        else:
+            with transaction() as cursor:
+                cursor.execute(
+                    "UPDATE dbo.locations SET name = ?, occupant_name = ? WHERE location_id = ?",
+                    name,
+                    occupant_name or None,
+                    room["location_id"],
+                )
+            audit("room_metadata_updated", "location", f"{code}: {name}")
+            flash(f"Room details saved for {code}.", "ok")
             return redirect(url_for("admin.floorplans"))
         room["name"] = name
         room["occupant_name"] = occupant_name
-        for item in inventory:
-            item["expected"] = request.form.get(f"exp_{item['id']}", "")
     return render_template(
         "admin_room_edit.html",
         room=room,
@@ -825,4 +838,307 @@ def floorplans():
         floors=floors,
         sections=sections,
         rooms=rooms,
+    )
+
+
+@admin.route("/admin/checklists", methods=["GET", "POST"])
+@roles_required("ADMIN")
+def checklists():
+    if request.method == "POST":
+        if not _csrf_ok():
+            abort(400)
+
+        action = request.form.get("action", "")
+        if action == "undo_status":
+            undo = session.get("_checklist_status_undo")
+            if not undo or int(undo.get("item_id", 0)) < 1:
+                abort(400)
+            table, id_column = (
+                ("condition_items", "condition_item_id")
+                if undo.get("kind") == "condition" else ("inspection_items", "inspection_item_id")
+            )
+            with transaction() as cursor:
+                cursor.execute(
+                    f"UPDATE dbo.{table} SET is_active = ? WHERE {id_column} = ?",
+                    int(undo["is_active"]),
+                    int(undo["item_id"]),
+                )
+            session.pop("_checklist_status_undo", None)
+            audit("checklist_item_status_undo", "checklist", str(undo["item_id"]))
+            flash("Checklist item status restored.", "ok")
+            return redirect(url_for("admin.checklists"))
+
+        if action in {"add_condition", "add_inspection"}:
+            add_anchor = "condition-add" if action == "add_condition" else "inspection-add"
+            name = request.form.get("name", "").strip()
+            names = [value.strip() for value in request.form.get("names", "").splitlines() if value.strip()] or [name]
+            category = request.form.get("category", "").strip()
+            limit = 100 if action == "add_condition" else 200
+            if not names[0] or len(names) > 50 or any(len(value) > limit for value in names):
+                flash(f"Enter up to 50 item names of {limit} characters or fewer.", "bad")
+                return redirect(url_for("admin.checklists", _anchor=add_anchor))
+            if action == "add_inspection" and (not category or len(category) > 100):
+                flash("Enter an inspection category of up to 100 characters.", "bad")
+                return redirect(url_for("admin.checklists", _anchor=add_anchor))
+
+            if action == "add_condition":
+                try:
+                    with transaction() as cursor:
+                        cursor.execute(
+                            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dbo.condition_items"
+                        )
+                        sort_order = cursor.fetchone()[0]
+                        added = 0
+                        seen_names = set()
+                        for item_name in names:
+                            key = item_name.casefold()
+                            if key in seen_names:
+                                continue
+                            seen_names.add(key)
+                            duplicate = query_one(
+                                "SELECT condition_item_id FROM dbo.condition_items WHERE LOWER(name) = LOWER(?)",
+                                (item_name,),
+                            )
+                            if duplicate:
+                                continue
+                            cursor.execute(
+                                "INSERT INTO dbo.condition_items (name, sort_order) VALUES (?, ?)",
+                                item_name,
+                                sort_order + added,
+                            )
+                            added += 1
+                except DB_INTEGRITY_ERROR_TYPES:
+                    flash("That condition check item already exists.", "bad")
+                    return redirect(url_for("admin.checklists", _anchor=add_anchor))
+                if not added:
+                    flash("Those condition check items already exist.", "bad")
+                    return redirect(url_for("admin.checklists", _anchor=add_anchor))
+                audit("condition_item_added", "condition_item", f"{added} item(s)")
+                flash(f"Added {added} condition check item(s).", "ok")
+                return redirect(url_for("admin.checklists", _anchor=add_anchor))
+
+            try:
+                with transaction() as cursor:
+                    canonical_category = query_one(
+                        "SELECT category FROM dbo.inspection_items WHERE LOWER(category) = LOWER(?)",
+                        (category,),
+                    )
+                    if canonical_category:
+                        category = canonical_category["category"]
+                    cursor.execute(
+                        "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dbo.inspection_items"
+                    )
+                    sort_order = cursor.fetchone()[0]
+                    added = 0
+                    seen_names = set()
+                    for item_name in names:
+                        key = item_name.casefold()
+                        if key in seen_names:
+                            continue
+                        seen_names.add(key)
+                        duplicate = query_one(
+                            "SELECT inspection_item_id FROM dbo.inspection_items "
+                            "WHERE LOWER(category) = LOWER(?) AND LOWER(name) = LOWER(?)",
+                            (category, item_name),
+                        )
+                        if duplicate:
+                            continue
+                        cursor.execute(
+                            "INSERT INTO dbo.inspection_items (category, name, sort_order) VALUES (?, ?, ?)",
+                            category,
+                            item_name,
+                            sort_order + added,
+                        )
+                        added += 1
+            except DB_INTEGRITY_ERROR_TYPES:
+                flash("That inspection item already exists in this category.", "bad")
+                return redirect(url_for("admin.checklists", _anchor=add_anchor))
+            if not added:
+                flash("Those inspection items already exist in this category.", "bad")
+                return redirect(url_for("admin.checklists", _anchor=add_anchor))
+            audit("inspection_item_added", "inspection_item", f"{category}: {added} item(s)")
+            flash(f"Added {added} inspection item(s).", "ok")
+            return redirect(url_for("admin.checklists", _anchor="inspection-add"))
+
+        if action in {"set_condition_active", "set_inspection_active"}:
+            try:
+                item_id = int(request.form.get("item_id", ""))
+                is_active = int(request.form.get("is_active", ""))
+            except ValueError:
+                abort(400)
+            if item_id < 1 or is_active not in {0, 1}:
+                abort(400)
+
+            if action == "set_condition_active":
+                table, id_column, entity = "condition_items", "condition_item_id", "condition_item"
+                kind = "condition"
+            else:
+                table, id_column, entity = "inspection_items", "inspection_item_id", "inspection_item"
+                kind = "inspection"
+            item = query_one(
+                f"SELECT {id_column} AS id, is_active FROM dbo.{table} WHERE {id_column} = ?",
+                (item_id,),
+            )
+            if item is None:
+                abort(404)
+            session["_checklist_status_undo"] = {
+                "kind": kind,
+                "item_id": item_id,
+                "is_active": item["is_active"],
+            }
+            with transaction() as cursor:
+                cursor.execute(
+                    f"UPDATE dbo.{table} SET is_active = ? WHERE {id_column} = ?",
+                    is_active,
+                    item_id,
+                )
+            audit(f"{entity}_status_changed", entity, f"{item_id}: active={is_active}")
+            flash("Checklist item status updated.", "ok")
+            return redirect(url_for("admin.checklists"))
+
+        if action in {"rename_condition", "rename_inspection"}:
+            try:
+                item_id = int(request.form.get("item_id", ""))
+            except ValueError:
+                abort(400)
+            name = request.form.get("name", "").strip()
+            is_condition = action == "rename_condition"
+            table, id_column, entity, max_length = (
+                ("condition_items", "condition_item_id", "condition_item", 100)
+                if is_condition else ("inspection_items", "inspection_item_id", "inspection_item", 200)
+            )
+            category = request.form.get("category", "").strip()
+            if item_id < 1 or not name or len(name) > max_length or (not is_condition and (not category or len(category) > 100)):
+                flash("Enter a valid checklist item name and category.", "bad")
+                return redirect(url_for("admin.checklists"))
+            if is_condition:
+                duplicate = query_one(
+                    "SELECT condition_item_id FROM dbo.condition_items WHERE LOWER(name) = LOWER(?) AND condition_item_id <> ?",
+                    (name, item_id),
+                )
+            else:
+                duplicate = query_one(
+                    "SELECT inspection_item_id FROM dbo.inspection_items WHERE LOWER(category) = LOWER(?) AND LOWER(name) = LOWER(?) AND inspection_item_id <> ?",
+                    (category, name, item_id),
+                )
+                canonical_category = query_one(
+                    "SELECT category FROM dbo.inspection_items WHERE LOWER(category) = LOWER(?)",
+                    (category,),
+                )
+                if canonical_category:
+                    category = canonical_category["category"]
+            if duplicate:
+                flash("That checklist item already exists.", "bad")
+                return redirect(url_for("admin.checklists"))
+            with transaction() as cursor:
+                if is_condition:
+                    cursor.execute(f"UPDATE dbo.{table} SET name = ? WHERE {id_column} = ?", name, item_id)
+                else:
+                    cursor.execute(f"UPDATE dbo.{table} SET name = ?, category = ? WHERE {id_column} = ?", name, category, item_id)
+            audit(f"{entity}_renamed", entity, str(item_id))
+            flash("Checklist item updated. Existing reports retain their recorded answers.", "ok")
+            return redirect(url_for("admin.checklists"))
+
+        if action == "rename_category":
+            old_category = request.form.get("old_category", "").strip()
+            new_category = request.form.get("new_category", "").strip()
+            if not old_category or not new_category or len(new_category) > 100:
+                flash("Enter a category name of up to 100 characters.", "bad")
+                return redirect(url_for("admin.checklists"))
+            with transaction() as cursor:
+                cursor.execute("UPDATE dbo.inspection_items SET category = ? WHERE LOWER(category) = LOWER(?)", new_category, old_category)
+            audit("inspection_category_renamed", "inspection_category", f"{old_category} -> {new_category}")
+            flash("Inspection category renamed.", "ok")
+            return redirect(url_for("admin.checklists"))
+
+        if action in {"reorder_condition", "reorder_inspection"}:
+            try:
+                ordered_ids = [int(value) for value in request.form.getlist("item_ids")]
+                moved_item_id = int(request.form.get("moved_item_id", "0"))
+            except ValueError:
+                abort(400)
+            condition = action == "reorder_condition"
+            table, id_column = ("condition_items", "condition_item_id") if condition else ("inspection_items", "inspection_item_id")
+            category = request.form.get("category", "").strip()
+            source_category = request.form.get("source_category", "").strip()
+            if not ordered_ids or len(ordered_ids) > 500 or len(set(ordered_ids)) != len(ordered_ids):
+                abort(400)
+            if not condition and (not category or len(category) > 100):
+                abort(400)
+            with transaction() as cursor:
+                if not condition and moved_item_id:
+                    cursor.execute(f"SELECT category FROM dbo.{table} WHERE {id_column} = ?", moved_item_id)
+                    current_item = cursor.fetchone()
+                    if current_item is None or current_item[0] != source_category:
+                        abort(400)
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET category = ?, sort_order = "
+                        f"(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM dbo.{table} WHERE LOWER(category) = LOWER(?)) "
+                        f"WHERE {id_column} = ?",
+                        category,
+                        category,
+                        moved_item_id,
+                    )
+                if condition:
+                    cursor.execute(f"SELECT {id_column} FROM dbo.{table} ORDER BY sort_order, name")
+                else:
+                    cursor.execute(f"SELECT {id_column} FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name", category)
+                existing_ids = [row[0] for row in cursor.fetchall()]
+                if set(existing_ids) != set(ordered_ids):
+                    abort(400)
+                for position, ordered_id in enumerate(ordered_ids, start=1):
+                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", position * 10, ordered_id)
+            audit("checklist_items_reordered", "checklist", action.removeprefix("reorder_"))
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return "", 204
+            flash("Checklist order saved.", "ok")
+            return redirect(url_for("admin.checklists"))
+
+        if action in {"move_condition", "move_inspection"}:
+            try:
+                item_id = int(request.form.get("item_id", ""))
+            except ValueError:
+                abort(400)
+            direction = request.form.get("direction")
+            if item_id < 1 or direction not in {"up", "down"}:
+                abort(400)
+            condition = action == "move_condition"
+            table, id_column = ("condition_items", "condition_item_id") if condition else ("inspection_items", "inspection_item_id")
+            category = request.form.get("category", "").strip()
+            with transaction() as cursor:
+                if condition:
+                    cursor.execute(f"SELECT {id_column}, sort_order FROM dbo.{table} ORDER BY sort_order, name")
+                else:
+                    cursor.execute(f"SELECT {id_column}, sort_order FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name", category)
+                ordered = cursor.fetchall()
+                position = next((index for index, row in enumerate(ordered) if row[0] == item_id), None)
+                target = position - 1 if position is not None and direction == "up" else position + 1 if position is not None else None
+                if position is not None and 0 <= target < len(ordered):
+                    first, second = ordered[position], ordered[target]
+                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", second[1], first[0])
+                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", first[1], second[0])
+            return redirect(url_for("admin.checklists"))
+
+        abort(400)
+
+    condition_items = query_all(
+        "SELECT condition_item_id AS id, name, is_active, sort_order, "
+        "(SELECT COUNT(DISTINCT r.check_id) FROM dbo.check_condition_results r WHERE r.condition_item_id = condition_items.condition_item_id) AS checks_used "
+        "FROM dbo.condition_items "
+        "ORDER BY is_active DESC, sort_order, name"
+    )
+    inspection_items = query_all(
+        "SELECT inspection_item_id AS id, category, name, is_active, sort_order, "
+        "(SELECT COUNT(DISTINCT r.check_id) FROM dbo.inspection_results r WHERE r.inspection_item_id = inspection_items.inspection_item_id) AS checks_used "
+        "FROM dbo.inspection_items "
+        "ORDER BY is_active DESC, sort_order, category, name"
+    )
+    condition_states = query_all(
+        "SELECT state_id AS id, name FROM dbo.condition_states ORDER BY state_id"
+    )
+    return render_template(
+        "admin_checklists_v2.html",
+        condition_items=condition_items,
+        inspection_items=inspection_items,
+        condition_states=condition_states,
     )

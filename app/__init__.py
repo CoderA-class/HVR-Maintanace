@@ -25,6 +25,7 @@ def create_app() -> Flask:
     session_secure = _env_bool("SESSION_COOKIE_SECURE", False)
     app.config.update(
         SECRET_KEY=secret,
+        APP_VERSION=os.getenv("APP_VERSION", "1.0.0"),
         MAX_CONTENT_LENGTH=16 * 1024 * 1024,
         DATABASE_BACKEND=backend,
         SESSION_COOKIE_HTTPONLY=True,

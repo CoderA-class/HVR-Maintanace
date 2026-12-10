@@ -8,6 +8,11 @@
     const editRoomUrl = dash.dataset.editRoomUrl || '';
     const floorSelect = document.getElementById('school-floor-select');
     const areaTabs = [...document.querySelectorAll('[data-area]')];
+    const zoomOut = document.getElementById('plan-zoom-out');
+    const zoomIn = document.getElementById('plan-zoom-in');
+    const zoomReset = document.getElementById('plan-zoom-reset');
+    const zoomValue = document.getElementById('plan-zoom-value');
+    const zoomViewport = window.matchMedia('(max-width: 900px)');
 
     const floorMap = JSON.parse(dash.dataset.floors);   // "section|level" -> svg key
     const state = {
@@ -68,6 +73,59 @@
         ? 'kitchen'
         : floorMap[state.floor];
 
+    let zoomLevel = 1;
+
+    function syncZoomControls() {
+        const svg = plan.querySelector('.floorplan');
+        if (svg) {
+            svg.style.width = `${(zoomViewport.matches ? zoomLevel : 1) * 100}%`;
+            svg.style.height = 'auto';
+        }
+        zoomValue.textContent = `${Math.round(zoomLevel * 100)}%`;
+        zoomOut.disabled = !svg || zoomLevel <= 1;
+        zoomIn.disabled = !svg || zoomLevel >= 2.5;
+        zoomReset.disabled = !svg || zoomLevel === 1;
+    }
+
+    function setZoom(nextZoom) {
+        zoomLevel = Math.max(1, Math.min(2.5, Math.round(nextZoom * 100) / 100));
+        syncZoomControls();
+    }
+
+    zoomOut.addEventListener('click', () => setZoom(zoomLevel - 0.25));
+    zoomIn.addEventListener('click', () => setZoom(zoomLevel + 0.25));
+    zoomReset.addEventListener('click', () => {
+        setZoom(1);
+        plan.scrollLeft = 0;
+        plan.scrollTop = 0;
+    });
+    window.addEventListener('resize', syncZoomControls);
+
+    function createEmptyState(title, message, iconName = 'i-search', compact = false) {
+        const empty = document.createElement('div');
+        empty.className = `empty-state${compact ? ' empty-state-compact' : ''}`;
+        empty.setAttribute('role', 'status');
+
+        const icon = document.createElement('span');
+        icon.className = 'empty-state-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#${iconName}`);
+        svg.append(use);
+        icon.append(svg);
+
+        const copy = document.createElement('div');
+        copy.className = 'empty-state-copy';
+        const heading = document.createElement('strong');
+        heading.textContent = title;
+        const description = document.createElement('p');
+        description.textContent = message;
+        copy.append(heading, description);
+        empty.append(icon, copy);
+        return empty;
+    }
+
     // ---- floor toggle -------------------------------------------------
     function syncControls() {
         const selectedTab = areaTabs.find(tab => tab.dataset.area === state.area);
@@ -108,15 +166,26 @@
 
     async function render() {
         syncControls();
+        showPlanSkeleton();
         const key = floorKey();
-        if (!key) { plan.textContent = 'No floorplan configured for this floor.'; return; }
+        if (!key) {
+            plan.replaceChildren(createEmptyState(
+                'No floorplan available', 'Add active rooms to a floor to show its layout here.', 'i-home', true
+            ));
+            syncZoomControls();
+            return;
+        }
         history.replaceState(null, '', location.pathname + '#' + key);   // also drops ?room=
         try {
             plan.innerHTML = await loadSvg(key);
         } catch (e) {
-            plan.textContent = 'Could not load the floorplan.';
+            plan.replaceChildren(createEmptyState(
+                'Floorplan unavailable', 'This layout could not be loaded. Try selecting it again.', 'i-home', true
+            ));
+            syncZoomControls();
             return;
         }
+        syncZoomControls();
         applyStatuses();
         if (hoverEdit && !plan.contains(hoverEdit)) plan.append(hoverEdit);
         plan.querySelectorAll('.fp-room').forEach(g => {
@@ -136,6 +205,14 @@
         });
     }
 
+    function showPlanSkeleton() {
+        const skeleton = document.createElement('div');
+        skeleton.className = 'skeleton skeleton-floorplan';
+        skeleton.setAttribute('role', 'status');
+        skeleton.setAttribute('aria-label', 'Loading floorplan');
+        plan.replaceChildren(skeleton);
+    }
+
     // A room with no status is "OK", unless the status request itself failed:
     // then show everything as unknown (grey) rather than falsely green.
     const fallbackStatus = () => (statusFailed ? 'stale' : 'ok');
@@ -148,6 +225,25 @@
             const name = g.dataset.name || `Room ${g.dataset.room}`;
             g.setAttribute('aria-label', `${name}, ${LABELS[s] || s}`);
         });
+    }
+
+    const BADGE_STATES = {
+        ok: ['success', 'OK', 'check-circle'],
+        warn: ['pending', 'Attention', 'alert'],
+        bad: ['failed', 'Urgent', 'x-circle'],
+        stale: ['expired', 'Overdue', 'clock'],
+    };
+
+    function setStatusBadge(element, status) {
+        const [className, label, icon] = BADGE_STATES[status] || ['expired', 'Unknown', 'clock'];
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#i-${icon}`);
+        svg.append(use);
+        element.className = `badge ${className}`;
+        element.replaceChildren(svg, document.createTextNode(label));
+        element.setAttribute('aria-label', label);
     }
 
     async function loadStatuses() {
@@ -163,6 +259,29 @@
         }
         applyStatuses();
     }
+
+    window.loadStatuses = loadStatuses;
+
+    const refreshStatus = document.getElementById('dashboard-refresh-status');
+    let pullStartY = null;
+    document.addEventListener('touchstart', event => {
+        if (!window.matchMedia('(max-width: 900px)').matches
+            || event.target.closest?.('dialog')
+            || (document.scrollingElement?.scrollTop || 0) > 0) return;
+        pullStartY = event.touches[0].clientY;
+    }, { passive: true });
+    document.addEventListener('touchend', async event => {
+        if (pullStartY === null) return;
+        const distance = event.changedTouches[0].clientY - pullStartY;
+        pullStartY = null;
+        if (distance < 70) return;
+        if (refreshStatus) refreshStatus.hidden = false;
+        try {
+            await window.loadStatuses();
+        } finally {
+            window.setTimeout(() => { if (refreshStatus) refreshStatus.hidden = true; }, 350);
+        }
+    }, { passive: true });
 
     areaTabs.forEach((tab, index) => {
         tab.addEventListener('click', () => {
@@ -192,13 +311,10 @@
     const RESULT = { PASS: 'Pass', FAIL: 'Fail', NA: 'N/A' };
     const TICKET = { OPEN: 'Open', IN_PROGRESS: 'In progress', DONE: 'Done' };
 
-    function fillTable(el, head, rows) {
+    function fillTable(el, head, rows, emptyTitle, emptyMessage, iconName) {
         el.replaceChildren();
         if (!rows.length) {
-            const p = document.createElement('p');
-            p.className = 'muted';
-            p.textContent = 'Nothing recorded yet.';
-            el.append(p);
+            el.append(createEmptyState(emptyTitle, emptyMessage, iconName, true));
             return;
         }
         const table = document.createElement('table');
@@ -236,15 +352,14 @@
         occupant.textContent = '';
         const badge = document.getElementById('modal-badge');
         const s = statuses[room] || fallbackStatus();
-        badge.className = 'badge ' + s;
-        badge.textContent = LABELS[s] || 'Unknown';
+        setStatusBadge(badge, s);
         document.getElementById('modal-last').textContent = '...';
         document.getElementById('modal-insp').textContent = '...';
         document.getElementById('modal-last-by').textContent = '';
         document.getElementById('modal-insp-by').textContent = '';
         document.getElementById('modal-error').hidden = true;
         document.querySelectorAll('.detail-content').forEach(el => {
-            el.textContent = 'Loading...';
+            el.innerHTML = '<span class="skeleton skeleton-line" aria-hidden="true"></span>';
         });
         ['act-check', 'act-inspect', 'act-report', 'act-edit-room'].forEach(id => setRoomLink(id, room));
 
@@ -268,7 +383,7 @@
             if (requestId !== activeRoomRequest) return;
             document.getElementById('modal-title').textContent = d.name || `Room ${room}`;
             if (d.occupant) {
-                occupant.textContent = `Assigned occupant: ${d.occupant}`;
+                occupant.textContent = `Assigned people: ${d.occupant}`;
                 occupant.hidden = false;
             }
             document.getElementById('modal-last').textContent = d.last_condition || 'Never';
@@ -276,7 +391,8 @@
             document.getElementById('modal-last-by').textContent = d.last_condition_by ? `by ${d.last_condition_by}` : '';
             document.getElementById('modal-insp-by').textContent = d.last_inspection_by ? `by ${d.last_inspection_by}` : '';
             fillTable(document.getElementById('tab-inspection'), ['Item', 'Result', 'Note'],
-                d.inspection.map(i => [i.item, RESULT[i.result] || i.result, i.note]));
+                d.inspection.map(i => [i.item, RESULT[i.result] || i.result, i.note]),
+                'No inspection results', 'This room has no inspection results recorded yet.', 'i-clipboard-check');
             const combinedItems = [
                 ...d.condition.map(item => ({
                     name: item.item, type: 'Condition', details: item.state,
@@ -294,9 +410,11 @@
                         ? `${item.type}: ${item.details}`
                         : [item.type, item.details].filter(Boolean).join(' — '),
                     item.expected, item.actual, item.note,
-                ]));
+                ]), 'No inventory or condition results',
+                'No inventory or condition results have been recorded for this room.', 'i-box');
             fillTable(document.getElementById('tab-tickets'), ['Issue', 'Status'],
-                d.tickets.map(t => [t.title, TICKET[t.status] || t.status]));
+                d.tickets.map(t => [t.title, TICKET[t.status] || t.status]),
+                'No maintenance requests', 'No issues have been reported for this room.', 'i-wrench');
         } catch {
             if (requestId !== activeRoomRequest) return;
             document.getElementById('modal-last').textContent = '-';

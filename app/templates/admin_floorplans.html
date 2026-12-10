@@ -8,6 +8,17 @@
             <p class="eyebrow">Admin workspace</p>
             <h1>Manage rooms</h1>
         </div>
+        <div class="room-export-actions" aria-label="Export all rooms">
+            <details class="room-download-menu">
+                <summary class="icon-btn room-download-trigger" aria-label="Download all rooms" title="Download all rooms">
+                    <svg aria-hidden="true"><use href="#i-download"/></svg>
+                </summary>
+                <div class="room-download-options" role="group" aria-label="Download all rooms as">
+                    <a href="{{ url_for('exports.download', name='rooms', fmt='csv') }}">CSV</a>
+                    <a href="{{ url_for('exports.download', name='rooms', fmt='pdf') }}">PDF</a>
+                </div>
+            </details>
+        </div>
     </header>
 
     <nav class="room-category-tabs" role="tablist" aria-label="Room categories">
@@ -18,7 +29,7 @@
 
     <div class="room-card-grid" id="room-card-grid">
         {% for room in rooms %}
-        {% set searchable = ((room.code or '') ~ ' ' ~ (room.name or ''))|lower %}
+        {% set searchable = ((room.code or '') ~ ' ' ~ (room.name or '') ~ ' ' ~ (room.section_name or ''))|lower %}
         {% set category = 'kitchen' if 'kitchen' in searchable else ('bathroom' if ('bath' in searchable or 'toilet' in searchable or 'badkamer' in searchable) else 'rooms') %}
         <article class="managed-room-card" data-room-category="{{ category }}">
             <div class="managed-room-main">
@@ -29,24 +40,42 @@
                     <h2>{{ room.name or ('Room ' ~ room.code) }}</h2>
                     <span class="room-number">Room {{ room.code }}</span>
                 </div>
-                <a class="icon-btn room-edit-button" href="{{ url_for('admin.edit_room', code=room.code) }}"
-                   aria-label="Edit {{ room.name or ('room ' ~ room.code) }}" title="Edit room">
-                    <svg aria-hidden="true"><use href="#i-edit"/></svg>
-                </a>
             </div>
             <div class="managed-room-meta">
-                <span class="room-meta-label">People in room</span>
-                <strong>{{ room.occupant_name or 'No assigned occupants' }}</strong>
+                <span class="room-meta-label">Assigned people</span>
+                <strong class="managed-room-occupants">{{ room.occupant_name or 'No people assigned' }}</strong>
             </div>
             <div class="managed-room-location">
                 <svg aria-hidden="true"><use href="#i-map"/></svg>
                 <span>{{ room.section_name }} <span aria-hidden="true">·</span> {{ room.level_name }}</span>
             </div>
+            <div class="room-card-actions">
+                <a class="btn small" href="{{ url_for('admin.edit_room', code=room.code) }}">Manage room</a>
+                <details class="room-download-menu">
+                    <summary class="icon-btn room-download-trigger" aria-label="Download {{ room.name or ('room ' ~ room.code) }}" title="Download room details">
+                        <svg aria-hidden="true"><use href="#i-download"/></svg>
+                    </summary>
+                    <div class="room-download-options" role="group" aria-label="Download room {{ room.code }} as">
+                        <a href="{{ url_for('exports.download_room', code=room.code, fmt='csv') }}">CSV</a>
+                        <a href="{{ url_for('exports.download_room', code=room.code, fmt='pdf') }}">PDF</a>
+                    </div>
+                </details>
+            </div>
         </article>
         {% else %}
-        <p class="empty room-empty">No active rooms found.</p>
+        <div class="empty-state empty-state-grid room-empty" role="status">
+            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-home"/></svg></span>
+            <div class="empty-state-copy"><strong>No active rooms yet</strong><p>Active rooms will appear here, grouped by room type.</p></div>
+        </div>
         {% endfor %}
     </div>
-    <p class="empty room-empty" id="room-category-empty" hidden>No rooms in this category.</p>
+    <div class="room-expand-controls" id="room-expand-controls" hidden>
+        <span id="room-expand-count" role="status" aria-live="polite"></span>
+        <button type="button" class="btn small" id="room-expand-button" aria-controls="room-card-grid" aria-expanded="false">Show more rooms</button>
+    </div>
+    <div class="empty-state room-empty" id="room-category-empty" role="status" hidden>
+        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-home"/></svg></span>
+        <div class="empty-state-copy"><strong>No rooms in this category</strong><p>Choose another room type to view its rooms.</p></div>
+    </div>
 </div>
 {% endblock %}

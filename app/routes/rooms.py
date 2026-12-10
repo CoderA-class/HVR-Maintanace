@@ -6,9 +6,6 @@ import socket
 import zipfile
 from urllib.parse import urlsplit, urlunsplit
 
-import cv2
-import numpy as np
-
 from PIL import Image, UnidentifiedImageError
 from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import NotFound
@@ -161,6 +158,23 @@ def room_start(code: str):
     return render_template("room_start.html", room=room)
 
 
+@rooms.route("/room/lookup", methods=["POST"])
+@login_required
+def lookup_room():
+    if not _csrf_ok():
+        abort(400)
+    code = request.form.get("room_code", "").strip()
+    if not ROOM_CODE.fullmatch(code):
+        flash("Enter a valid room number.", "bad")
+        return redirect(url_for("dashboard.index"))
+    try:
+        get_room(code)
+    except NotFound:
+        flash("Room not found.", "bad")
+        return redirect(url_for("dashboard.index"))
+    return redirect(url_for("rooms.room_link", code=code))
+
+
 @rooms.route("/room/scan", methods=["POST"])
 @login_required
 def scan_qr():
@@ -187,6 +201,9 @@ def scan_qr():
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         flash(str(exc) or "The uploaded file is not a readable image.", "bad")
         return redirect(url_for("dashboard.index"))
+
+    import cv2
+    import numpy as np
 
     image_array = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
     decoded, _, _ = cv2.QRCodeDetector().detectAndDecode(image_array)

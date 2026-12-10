@@ -1,15 +1,17 @@
 {% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
 
 {% block title %}Dashboard | HVR Maintenance{% endblock %}
 
 {% block page_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v=4) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v=14) }}">
 {% endblock %}
 
 {% block page %}
+<div class="page dashboard-page">
 <div class="dash"
      data-svg-base="{{ url_for('static', filename='floorplans/') }}"
-     data-kitchen-svg-url="{{ url_for('static', filename='kitchen.svg') }}"
+     data-kitchen-svg-url="{{ url_for('static', filename='kitchen.svg', v=2) }}"
      data-floors='{{ floor_map|tojson }}'
      data-detail-url="{{ url_for('dashboard.room_detail', room='__ROOM__') }}"
      {% if session.get('role') == 'ADMIN' %}data-edit-room-url="{{ url_for('admin.edit_room', code='__ROOM__') }}"{% endif %}
@@ -17,86 +19,62 @@
      data-qr-png-url="{{ url_for('rooms.qr_png', code='__ROOM__', download=1) }}"
      data-qr-label-url="{{ url_for('rooms.qr_label', code='__ROOM__') }}">
 
-    <header class="dash-bar">
-        <div class="dash-heading">
-            <h1 class="dash-title">Room status</h1>
-            <span class="dash-caption">Select a room on the map to view details and actions</span>
-        </div>
-        <span id="status-warning" class="warn-chip" role="status" hidden>Room status unavailable</span>
-        <ul class="legend" aria-label="Legend">
-            <li><i class="dot ok"></i>OK</li>
-            <li><i class="dot warn"></i>Attention</li>
-            <li><i class="dot bad"></i>Urgent</li>
-            <li><i class="dot stale"></i>Check overdue</li>
-        </ul>
+    <div id="dashboard-refresh-status" class="dashboard-refresh-status" role="status" aria-live="polite" hidden>
+        <span class="refresh-spinner" aria-hidden="true"></span><span>Refreshing room status</span>
+    </div>
 
-    </header>
+    <section class="mobile-dashboard-stats" aria-label="Summary statistics">
+        <div class="mobile-dashboard-stat">
+            <svg aria-hidden="true"><use href="#i-inspect"/></svg>
+            <strong>{{ stats.inspections }}</strong><span>Inspections</span>
+        </div>
+        <div class="mobile-dashboard-stat">
+            <svg aria-hidden="true"><use href="#i-clipboard-check"/></svg>
+            <strong>{{ stats.condition_checks }}</strong><span>Condition checks</span>
+        </div>
+        <div class="mobile-dashboard-stat">
+            <svg aria-hidden="true"><use href="#i-wrench"/></svg>
+            <strong>{{ stats.open_maintenance }}</strong><span>Active requests</span>
+        </div>
+        <div class="mobile-dashboard-stat">
+            <svg aria-hidden="true"><use href="#i-home"/></svg>
+            <strong>{{ stats.active_rooms }}</strong><span>Rooms</span>
+        </div>
+    </section>
+
+    <span id="status-warning" class="warn-chip" role="status" hidden>Room status unavailable</span>
 
     <section id="check-session-notices" class="check-session-notices" aria-label="Checks in progress" hidden>
         <div class="check-session-heading">
             <span class="check-session-icon"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
             <div>
                 <h2>Work in progress</h2>
-                <p class="muted">Pick up where you left off.</p>
             </div>
         </div>
         <div id="check-session-list" class="check-session-list"></div>
     </section>
 
-    <div class="dash-workspace{% if session.get('role') == 'ADMIN' %} admin-dashboard{% endif %}">
-        <section class="plan-card" aria-label="Room floorplan">
-            <div class="plan-toolbar">
-                <div>
-                    <h2>Floorplan</h2>
-                    <span class="muted">Choose an area, section and floor</span>
-                </div>
-                <div class="plan-controls">
-                    <div class="floorplan-area-tabs" role="tablist" aria-label="Floorplan area">
-                        <button id="floor-tab-school" type="button" role="tab" class="floorplan-area-tab"
-                                data-area="school" aria-selected="true" aria-controls="plan" tabindex="0">
-                            Seuns en dogters
-                        </button>
-                        <button id="floor-tab-kitchen" type="button" role="tab" class="floorplan-area-tab"
-                                data-area="kitchen" aria-selected="false" aria-controls="plan" tabindex="-1">
-                            Kitchen
-                        </button>
-                    </div>
-                    <label class="plan-floor-picker" data-school-controls for="school-floor-select">
-                        <span>Floor</span>
-                        <select id="school-floor-select">
-                            {% for floor in floors %}
-                            <option value="{{ floor.section_code }}|{{ floor.level_code }}">
-                                {{ floor.section_name }} · {{ floor.level_name }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </div>
-            </div>
-            <div id="plan" class="plan" role="tabpanel" aria-labelledby="floor-tab-school"
-                 aria-live="polite" tabindex="0"></div>
-        </section>
-
-        {% if session.get('role') == 'ADMIN' %}
-        <aside class="dashboard-summary" aria-label="Administration summary">
+    <div class="dash-workspace">
+        <aside class="dashboard-summary" aria-label="Dashboard summary">
             <section class="dashboard-activity" aria-labelledby="check-activity-title">
                 <div class="dashboard-card-heading">
                     <div>
                         <h2 id="check-activity-title">Checks completed</h2>
-                        <p>Monthly activity</p>
                     </div>
                     <span class="dashboard-period">6 months</span>
                 </div>
                 <div class="dashboard-stats">
                     <div class="dashboard-stat">
                         <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-inspect"/></svg></span>
-                        <span><strong>{{ stats.inspections }}</strong><small>Inspections · all time</small></span>
+                        <span><strong>{{ stats.inspections }}</strong><small>Inspections</small></span>
                     </div>
                     <div class="dashboard-stat">
                         <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-clipboard-check"/></svg></span>
-                        <span><strong>{{ stats.condition_checks }}</strong><small>Condition checks · all time</small></span>
+                        <span><strong>{{ stats.condition_checks }}</strong><small>Condition checks</small></span>
                     </div>
                 </div>
+                {% set recent_check_count = monthly_checks|sum(attribute='inspections') + monthly_checks|sum(attribute='condition_checks') %}
+                {% if recent_check_count %}
                 <div class="checks-chart-legend" aria-hidden="true">
                     <span><i class="chart-key inspection"></i>Inspections</span>
                     <span><i class="chart-key condition"></i>Condition checks</span>
@@ -114,16 +92,24 @@
                     </div>
                     {% endfor %}
                 </div>
+                {% else %}
+                <div class="empty-state empty-state-compact dashboard-chart-empty" role="status">
+                    <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+                    <div class="empty-state-copy"><strong>No checks in the last six months</strong><p>Completed inspections and condition checks will be charted here.</p></div>
+                </div>
+                {% endif %}
             </section>
+            {% if session.get('role') == 'ADMIN' %}
             <a class="maintenance-summary" href="{{ url_for('maintenance.list_tickets') }}">
                 <span class="maintenance-summary-heading">
                     <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-wrench"/></svg></span>
                     <span class="maintenance-summary-copy">
                         <strong>Maintenance queue</strong>
-                        <small>{{ stats.open_maintenance }} active requests</small>
+                        <small>{% if stats.open_maintenance %}{{ stats.open_maintenance }} active requests{% else %}No active requests{% endif %}</small>
                     </span>
                     <svg class="maintenance-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
                 </span>
+                {% if stats.open_maintenance %}
                 <span class="maintenance-breakdown" aria-hidden="true">
                     <span class="maintenance-status">
                         <span class="maintenance-status-label"><span>Open</span><strong>{{ stats.open_tickets }}</strong></span>
@@ -134,12 +120,17 @@
                         <span class="maintenance-track"><span class="in-progress" style="width: {{ stats.in_progress_percent }}%"></span></span>
                     </span>
                 </span>
+                {% else %}
+                <span class="empty-state empty-state-compact maintenance-empty-state" role="status">
+                    <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+                    <span class="empty-state-copy"><strong>All clear</strong><span>No active maintenance requests.</span></span>
+                </span>
+                {% endif %}
             </a>
             <section class="recent-reports" aria-labelledby="recent-reports-title">
                 <div class="recent-reports-heading">
                     <div>
                         <h2 id="recent-reports-title">Latest reports <span class="recent-reports-count">{{ recent_reports|length }}</span></h2>
-                        <span class="muted">Most recent activity</span>
                     </div>
                     <a class="btn small recent-reports-view-all" href="{{ url_for('exports.index') }}"
                        aria-label="View all reports" title="View all reports">
@@ -159,9 +150,7 @@
                         <p class="recent-report-summary">{{ report.summary }}</p>
                         <div class="recent-report-footer">
                             <span>Room {{ report.room }}{% if report.person %} · {{ report.person }}{% endif %}</span>
-                            <span class="badge {{ 'ok' if report.status in ['SUBMITTED', 'DONE'] else ('warn' if report.status == 'IN_PROGRESS' else 'bad') }}">
-                                {{ 'Completed' if report.status == 'SUBMITTED' else report.status.replace('_', ' ')|title }}
-                            </span>
+                            {{ status_badge(report.status) }}
                         </div>
                         {% if report.report_type == 'TICKET' %}
                         <a class="recent-report-link" href="{{ url_for('maintenance.list_tickets', show=report.status) }}" aria-label="View maintenance report for room {{ report.room }}">
@@ -174,12 +163,53 @@
                         {% endif %}
                     </article>
                     {% else %}
-                    <p class="recent-reports-empty">No reports yet.</p>
+                    <div class="empty-state empty-state-compact recent-reports-empty" role="status">
+                        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-file"/></svg></span>
+                        <div class="empty-state-copy"><strong>No reports yet</strong><p>Submitted checks and maintenance reports will appear here.</p></div>
+                    </div>
                     {% endfor %}
                 </div>
             </section>
+            {% endif %}
         </aside>
-        {% endif %}
+
+        <section class="plan-card" aria-label="Room floorplan">
+            <div class="plan-toolbar">
+                <div>
+                    <h2>Floorplan</h2>
+                </div>
+                <div class="plan-controls">
+                    <div class="floorplan-area-tabs" role="tablist" aria-label="Floorplan area">
+                        <button id="floor-tab-school" type="button" role="tab" class="floorplan-area-tab"
+                                data-area="school" aria-selected="true" aria-controls="plan" tabindex="0">
+                            Floors
+                        </button>
+                        <button id="floor-tab-kitchen" type="button" role="tab" class="floorplan-area-tab"
+                                data-area="kitchen" aria-selected="false" aria-controls="plan" tabindex="-1">
+                            Kitchen
+                        </button>
+                    </div>
+                    <label class="plan-floor-picker" data-school-controls for="school-floor-select">
+                        <span>Floor</span>
+                        <select id="school-floor-select">
+                            {% for floor in floors %}
+                            <option value="{{ floor.section_code }}|{{ floor.level_code }}">
+                                {{ floor.section_name }} · {{ floor.level_name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <div class="plan-view-controls" role="group" aria-label="Floorplan zoom controls">
+                        <button type="button" class="icon-btn" id="plan-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+                        <output id="plan-zoom-value" aria-live="polite">100%</output>
+                        <button type="button" class="icon-btn" id="plan-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+                        <button type="button" class="btn small" id="plan-zoom-reset">Reset zoom</button>
+                    </div>
+                </div>
+            </div>
+            <div id="plan" class="plan" role="tabpanel" aria-labelledby="floor-tab-school"
+                 aria-live="polite" tabindex="0"><div class="skeleton skeleton-floorplan" role="status" aria-label="Loading floorplan"></div></div>
+        </section>
     </div>
 
     <dialog id="room-modal" class="modal" aria-labelledby="modal-title">
@@ -217,43 +247,49 @@
                     <h3>Room QR code</h3>
                     <div class="qr-box">
                         <img id="modal-qr" alt="" width="180" height="180" hidden>
-                        <p id="qr-loading" class="muted">Loading QR code...</p>
+                        <p id="qr-loading" class="skeleton skeleton-qr" role="status" aria-label="Loading QR code"></p>
                         <p id="qr-error" class="form-error" role="status" hidden>QR code could not be loaded.</p>
                         <p class="muted">Scan to open this room on a phone.</p>
                     </div>
                     <div class="qr-actions" role="group" aria-label="QR code actions">
-                        <a id="qr-dl-png" class="icon-btn" href="#" download
+                        <a id="qr-dl-png" class="btn qr-action-button" href="#" download
                            aria-label="Download QR code as PNG" title="Download PNG">
                             <svg aria-hidden="true"><use href="#i-download"/></svg>
+                            <span>Download PNG</span>
                         </a>
-                        <a id="qr-label" class="icon-btn" href="#" target="_blank" rel="noopener"
+                        <a id="qr-label" class="btn qr-action-button" href="#" target="_blank" rel="noopener"
                            aria-label="Print room QR label" title="Print label">
                             <svg aria-hidden="true"><use href="#i-printer"/></svg>
+                            <span>Print label</span>
                         </a>
                     </div>
                 </section>
                 <div class="modal-actions" role="group" aria-label="Room actions">
                     {% if can_check %}
-                    <a id="act-check" class="icon-btn room-action-button condition-action"
+                    <a id="act-check" class="btn room-action-button condition-action"
                        data-url="{{ url_for('checks.check_form', code='__ROOM__', type='condition') }}" href="#"
                        aria-label="Start condition check" title="Start condition check">
                         <svg aria-hidden="true"><use href="#i-clipboard-check"/></svg>
+                        <span>Condition check</span>
                     </a>
-                    <a id="act-inspect" class="icon-btn room-action-button inspection-action"
+                    <a id="act-inspect" class="btn room-action-button inspection-action"
                        data-url="{{ url_for('checks.check_form', code='__ROOM__', type='inspection') }}" href="#"
                        aria-label="Start inspection" title="Start inspection">
                         <svg aria-hidden="true"><use href="#i-inspect"/></svg>
+                        <span>Start inspection</span>
                     </a>
                     {% endif %}
-                    <a id="act-report" class="icon-btn room-action-button" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#"
+                    <a id="act-report" class="btn room-action-button" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#"
                        aria-label="Report a problem" title="Report a problem">
                         <svg aria-hidden="true"><use href="#i-alert"/></svg>
+                        <span>Report a problem</span>
                     </a>
                     {% if session.get('role') == 'ADMIN' %}
-                    <a id="act-edit-room" class="icon-btn room-action-button modal-edit-room"
+                    <a id="act-edit-room" class="btn room-action-button modal-edit-room"
                        data-url="{{ url_for('admin.edit_room', code='__ROOM__') }}" href="#"
                        aria-label="Edit room and inventory" title="Edit room and inventory">
                         <svg aria-hidden="true"><use href="#i-edit"/></svg>
+                        <span>Edit room</span>
                     </a>
                     {% endif %}
                 </div>
@@ -262,6 +298,7 @@
     </dialog>
 
 </div>
+</div>
 
-<script src="{{ url_for('static', filename='JS/dashboard.js', v=8) }}"></script>
+<script src="{{ url_for('static', filename='JS/dashboard.js', v=13) }}"></script>
 {% endblock %}

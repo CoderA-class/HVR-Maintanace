@@ -37,7 +37,12 @@
                 {% for answer in answers %}
                     <tr>{% if check.check_type == 'INSPECTION' %}<td>{{ answer.category }}</td>{% endif %}<td>{{ answer.item }}</td><td>{{ answer.result }}</td><td>{{ answer.note or '—' }}</td></tr>
                 {% else %}
-                    <tr><td colspan="{{ 4 if check.check_type == 'INSPECTION' else 3 }}" class="empty">No results recorded.</td></tr>
+                    <tr class="table-empty-row"><td colspan="{{ 4 if check.check_type == 'INSPECTION' else 3 }}">
+                        <div class="empty-state empty-state-table" role="status">
+                            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
+                            <div class="empty-state-copy"><strong>No checklist results</strong><p>No results were recorded for this report.</p></div>
+                        </div>
+                    </td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -51,15 +56,20 @@
                 {% for item in inventory %}
                     <tr><td>{{ item.item }}</td><td>{{ item.description or '—' }}</td><td>{{ item.expected }}</td><td>{{ item.actual }}</td><td>{{ item.note or '—' }}</td></tr>
                 {% else %}
-                    <tr><td colspan="5" class="empty">No inventory was assigned to this room.</td></tr>
+                    <tr class="table-empty-row"><td colspan="5">
+                        <div class="empty-state empty-state-table" role="status">
+                            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-box"/></svg></span>
+                            <div class="empty-state-copy"><strong>No room inventory</strong><p>No inventory was assigned to this room at the time of this check.</p></div>
+                        </div>
+                    </td></tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
 
-        {% if images %}
         <section class="report-images" aria-labelledby="report-images-title">
             <h2 id="report-images-title">Photos and evidence</h2>
+            {% if images %}
             <div class="report-image-grid">
                 {% for image in images %}
                 <a class="report-image" href="{{ url_for('checks.check_image', check_id=check.check_id, image_id=image.image_id) }}"
@@ -71,8 +81,13 @@
                 </a>
                 {% endfor %}
             </div>
+            {% else %}
+            <div class="empty-state empty-state-compact" role="status">
+                <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-camera"/></svg></span>
+                <div class="empty-state-copy"><strong>No photos attached</strong><p>This report has no photo evidence.</p></div>
+            </div>
+            {% endif %}
         </section>
-        {% endif %}
 
         {% if check.notes %}<h2>Additional notes</h2><p>{{ check.notes }}</p>{% endif %}
         <div class="report-signatures">

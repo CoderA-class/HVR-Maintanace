@@ -2,92 +2,147 @@
 {% block title %}Edit Room {{ room.code }} | HVR Maintenance{% endblock %}
 
 {% block page %}
-<div class="page">
+<div class="page room-edit-page">
     <p class="crumbs"><a class="back-link" href="{{ url_for('admin.floorplans') }}"><svg aria-hidden="true"><use href="#i-back"/></svg>Back to rooms</a></p>
-    <header class="page-heading">
-        <h1>Edit room details</h1>
-        <p class="muted">{{ room.section_name }} &middot; {{ room.level_name }} &middot; Floorplan ID: <code>{{ room.code }}</code></p>
+    <header class="page-heading room-edit-heading">
+        <div>
+            <h1>{{ room.name or ('Room ' ~ room.code) }}</h1>
+            <p class="muted">{{ room.section_name }} &middot; {{ room.level_name }} &middot; <code>{{ room.code }}</code></p>
+        </div>
+        <div class="room-export-actions" aria-label="Export this room">
+            <details class="room-download-menu">
+                <summary class="icon-btn room-download-trigger" aria-label="Download room {{ room.code }}" title="Download room details">
+                    <svg aria-hidden="true"><use href="#i-download"/></svg>
+                </summary>
+                <div class="room-download-options" role="group" aria-label="Download room {{ room.code }} as">
+                    <a href="{{ url_for('exports.download_room', code=room.code, fmt='csv') }}">CSV</a>
+                    <a href="{{ url_for('exports.download_room', code=room.code, fmt='pdf') }}">PDF</a>
+                </div>
+            </details>
+        </div>
     </header>
+    <div class="room-edit-scroll">
     <form method="post" class="stack room-admin-form">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <section class="card">
+            <h2>Room details</h2>
             <label class="field">
                 <span>Room name</span>
                 <input type="text" name="name" maxlength="100" required value="{{ room.name or '' }}" placeholder="e.g. Science laboratory">
             </label>
             <label class="field">
-                <span>Assigned occupant / person responsible (optional)</span>
-                <input type="text" name="occupant_name" maxlength="100" value="{{ room.occupant_name or '' }}" placeholder="e.g. Ms. Smith">
+                <span>People assigned to this room (optional, one per line)</span>
+                <textarea name="occupant_name" maxlength="500" rows="4" placeholder="e.g. Ms. Smith&#10;Mr. Jones">{{ room.occupant_name or '' }}</textarea>
             </label>
-            <section id="inventory" class="room-inventory-editor">
-                <h2>This room's inventory</h2>
-                <p class="muted">Leave expected quantity blank to remove an item.</p>
-                {% for item in inventory %}
-                <div class="row">
-                    <label for="exp_{{ item.id }}">{{ item.name }}{% if item.description %}<small class="muted">{{ item.description }}</small>{% endif %}</label>
-                    <input id="exp_{{ item.id }}" name="exp_{{ item.id }}" type="number" inputmode="numeric" min="0" max="99999" step="1" aria-label="Expected quantity for {{ item.name }}" value="{{ item.expected if item.expected is not none else '' }}">
-                </div>
-                {% else %}
-                <p class="empty">No inventory items are assigned to this room yet. Add one below.</p>
-                {% endfor %}
-            </section>
         </section>
         <div class="actions">
-            <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-save"/></svg>Save room details</button>
+            <button type="submit" name="action" value="save_room" class="btn primary"><svg aria-hidden="true"><use href="#i-save"/></svg>Save room details</button>
             <a class="btn" href="{{ url_for('admin.floorplans') }}">Cancel</a>
         </div>
     </form>
 
-    <section class="card room-add-inventory">
-        <div class="section-heading">
-            <span class="section-icon" aria-hidden="true"><svg><use href="#i-box"/></svg></span>
+    <section id="inventory" class="card room-inventory-editor">
+        <div class="room-inventory-heading">
             <div>
-                <h2>Add inventory to {{ room.name or ('Room ' ~ room.code) }}</h2>
+                <p class="eyebrow">Room inventory</p>
+                <h2>Items in this room <span class="result-count">{{ inventory|length }}</span></h2>
             </div>
+            <button type="button" class="btn primary" data-dialog-open="room-add-modal"
+                    aria-haspopup="dialog" aria-controls="room-add-modal">
+                <svg aria-hidden="true"><use href="#i-plus"/></svg>Add item
+            </button>
         </div>
-        {% if available_inventory %}
-        <form method="post" class="inline-form room-add-existing">
+        {% if inventory %}
+        <form method="post" class="room-inventory-form">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="add_existing_inventory">
-            <label class="field inline">
-                <span>Existing item type</span>
-                <select name="item_type_id" required>
-                    <option value="">Choose an item</option>
-                    {% for item in available_inventory %}
-                    <option value="{{ item.id }}">{{ item.name }}</option>
-                    {% endfor %}
-                </select>
-            </label>
-            <label class="field inline">
-                <span>Expected quantity</span>
-                <input type="number" name="expected_qty" inputmode="numeric" min="0" max="99999" step="1" value="1" required>
-            </label>
-            <div class="actions form-actions">
-                <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add to this room</button>
-                <button type="reset" class="btn">Clear fields</button>
+            <input type="hidden" name="action" value="save_inventory">
+            <div class="room-inventory-list">
+                {% for item in inventory %}
+                <article class="room-inventory-item">
+                    <div class="room-inventory-item-details">
+                        <strong>{{ item.name }}</strong>
+                        {% if item.description %}<span class="muted">{{ item.description }}</span>{% endif %}
+                    </div>
+                    <label class="field room-inventory-quantity">
+                        <span>Expected quantity</span>
+                        <input name="inventory_qty_{{ item.id }}" type="number" inputmode="numeric" min="0" max="99999" step="1" aria-label="Expected quantity for {{ item.name }}" value="{{ item.expected if item.expected is not none else '' }}">
+                    </label>
+                    <label class="room-inventory-remove">
+                        <input type="checkbox" name="remove_inventory_{{ item.id }}" value="1" {% if item.removing %}checked{% endif %}>
+                        <span>Remove</span>
+                    </label>
+                </article>
+                {% endfor %}
+            </div>
+            <div class="room-inventory-footer">
+                <p class="muted">Set quantity to zero to track an item that is currently absent. Select Remove to stop tracking it in this room.</p>
+                <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-save"/></svg>Save inventory</button>
             </div>
         </form>
+        {% else %}
+        <div class="empty-state empty-state-compact" role="status">
+            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-box"/></svg></span>
+            <div class="empty-state-copy"><strong>No inventory assigned</strong><p>Use Add item to assign or create the first item.</p></div>
+        </div>
         {% endif %}
-        <form method="post" class="inline-form room-create-inventory">
-            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="create_room_inventory">
-            <label class="field inline">
-                <span>New item name</span>
-                <input type="text" name="item_name" maxlength="100" required placeholder="e.g. Projector">
-            </label>
-            <label class="field inline">
-                <span>Description (optional)</span>
-                <input type="text" name="item_description" maxlength="500" placeholder="Describe this room item">
-            </label>
-            <label class="field inline">
-                <span>Expected quantity</span>
-                <input type="number" name="expected_qty" inputmode="numeric" min="0" max="99999" step="1" value="1" required>
-            </label>
-            <div class="actions form-actions">
-                <button type="submit" class="btn primary"><svg aria-hidden="true"><use href="#i-plus"/></svg>Create and add</button>
-                <button type="reset" class="btn">Clear fields</button>
-            </div>
-        </form>
     </section>
+    </div>
 </div>
+
+<dialog id="room-add-modal" class="modal room-add-modal" aria-labelledby="room-add-modal-title" data-app-dialog>
+    <div class="modal-head">
+        <div>
+            <p class="eyebrow">Room inventory</p>
+            <h2 id="room-add-modal-title">Add item to {{ room.name or ('Room ' ~ room.code) }}</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog">
+            <svg aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+    </div>
+    <div class="room-add-options">
+        {% if available_inventory %}
+        <section class="room-add-option" aria-labelledby="room-add-existing-title">
+            <h3 id="room-add-existing-title">Add existing item</h3>
+            <form method="post" class="room-add-form room-add-existing">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="add_existing_inventory">
+                <label class="field">
+                    <span>Choose an existing item</span>
+                    <select name="item_type_id" required>
+                        <option value="">Select item</option>
+                        {% for item in available_inventory %}
+                        <option value="{{ item.id }}">{{ item.name }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Expected quantity</span>
+                    <input type="number" name="expected_qty" inputmode="numeric" min="0" max="99999" step="1" value="1" required>
+                </label>
+                <button type="submit" class="btn primary">Add existing item</button>
+            </form>
+        </section>
+        {% endif %}
+        <section class="room-add-option" aria-labelledby="room-create-item-title">
+            <h3 id="room-create-item-title">Create a new item</h3>
+            <form method="post" class="room-add-form room-create-inventory">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="create_room_inventory">
+                <label class="field">
+                    <span>Item name</span>
+                    <input type="text" name="item_name" maxlength="100" required placeholder="e.g. Projector">
+                </label>
+                <label class="field">
+                    <span>Description (optional)</span>
+                    <input type="text" name="item_description" maxlength="500" placeholder="Describe this item">
+                </label>
+                <label class="field">
+                    <span>Expected quantity</span>
+                    <input type="number" name="expected_qty" inputmode="numeric" min="0" max="99999" step="1" value="1" required>
+                </label>
+                <button type="submit" class="btn primary">Create and add</button>
+            </form>
+        </section>
+    </div>
+</dialog>
 {% endblock %}
