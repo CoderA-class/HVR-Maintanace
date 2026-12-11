@@ -143,12 +143,19 @@ class LoginFlowTests(unittest.TestCase):
 
         self.assertNotIn("15 minutes", response.headers.get("Location", ""))
 
-    def test_sensitive_requests_are_rate_limited_by_ip(self):
+    def test_repeated_login_attempts_are_rate_limited_for_an_account(self):
         responses = [self.client.post("/login", data={"username": "tester"}) for _ in range(11)]
 
         self.assertEqual(responses[-1].status_code, 429)
         self.assertGreater(int(responses[-1].headers["Retry-After"]), 0)
         self.assertIn("Wait a moment", responses[-1].get_data(as_text=True))
+
+    def test_different_users_sharing_an_ip_do_not_share_the_login_attempt_limit(self):
+        responses = [
+            self.client.post("/login", data={"username": f"user-{index}"}) for index in range(11)
+        ]
+
+        self.assertTrue(all(response.status_code != 429 for response in responses))
 
 
 if __name__ == "__main__":

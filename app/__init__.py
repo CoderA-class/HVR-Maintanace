@@ -136,7 +136,7 @@ def create_app() -> Flask:
     rate_buckets = defaultdict(deque)
     rate_lock = Lock()
     rate_rules = {
-        "auth.login": (10, 300),
+        "auth.login": (60, 300),
         "rooms.scan_qr": (12, 300),
         "rooms.lookup_room": (40, 60),
         "checks.create_check_image_upload_url": (40, 300),
@@ -156,27 +156,35 @@ def create_app() -> Flask:
 
         limit, window = rule
         now = monotonic()
-        key = (bucket_name, request.remote_addr or "unknown")
+        remote_addr = request.remote_addr or "unknown"
+        buckets = [((bucket_name, remote_addr), limit, window)]
+        if request.endpoint == "auth.login":
+            username = request.form.get("username", "").strip().casefold()
+            account_hash = hashlib.sha256(username.encode("utf-8")).hexdigest()
+            buckets.append((("auth.login.account", remote_addr, account_hash), 10, 300))
+
         with rate_lock:
-            history = rate_buckets[key]
-            while history and history[0] <= now - window:
-                history.popleft()
-            if len(history) >= limit:
-                retry_after = max(1, math.ceil(window - (now - history[0])))
-                response = make_response(
-                    jsonify(error="Too many requests. Wait a moment and try again.")
-                    if request.is_json or request.headers.get("Sec-Fetch-Mode") == "cors"
-                    else render_template(
-                        "error.html",
-                        code=429,
-                        title="Please wait before trying again",
-                        text="Too many requests were received. Wait a moment, then try again.",
-                    ),
-                    429,
-                )
-                response.headers["Retry-After"] = str(retry_after)
-                return response
-            history.append(now)
+            for key, bucket_limit, bucket_window in buckets:
+                history = rate_buckets[key]
+                while history and history[0] <= now - bucket_window:
+                    history.popleft()
+                if len(history) >= bucket_limit:
+                    retry_after = max(1, math.ceil(bucket_window - (now - history[0])))
+                    response = make_response(
+                        jsonify(error="Too many requests. Wait a moment and try again.")
+                        if request.is_json or request.headers.get("Sec-Fetch-Mode") == "cors"
+                        else render_template(
+                            "error.html",
+                            code=429,
+                            title="Please wait before trying again",
+                            text="Too many requests were received. Wait a moment, then try again.",
+                        ),
+                        429,
+                    )
+                    response.headers["Retry-After"] = str(retry_after)
+                    return response
+            for key, _, _ in buckets:
+                rate_buckets[key].append(now)
             if len(rate_buckets) > 5000:
                 for bucket, entries in list(rate_buckets.items()):
                     while entries and entries[0] <= now - 3600:
