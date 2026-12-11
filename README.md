@@ -89,9 +89,9 @@ cp .env.example .env
 | `FLASK_SECRET_KEY` | A long random secret (required) |
 | `DATABASE_BACKEND` | `supabase` or `mssql` |
 | `SUPABASE_DB_URL` | PostgreSQL connection URI (Transaction pooler) |
-| `APP_BASE_URL` | Address phones use to reach the app, so QR codes work (e.g. `http://192.168.1.50:5222`) |
+| `APP_BASE_URL` | Address phones use to reach the app, so QR codes work (e.g. `ip_address`) |
 | `SESSION_COOKIE_SECURE` / `BEHIND_PROXY` | Set both to `true` behind HTTPS |
-| `PORT` | Defaults to `5222` |
+| `PORT` | Defaults to `port` |
 
 > Never commit your `.env` file. It is already in `.gitignore`.
 
