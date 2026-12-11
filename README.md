@@ -96,10 +96,11 @@ cp .env.example .env
 | `SUPABASE_ANON_KEY` | Public project anon key used only with short-lived signed uploads |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Storage key; never put it in browser code |
 | `SUPABASE_CHECK_IMAGES_BUCKET` / `SUPABASE_FLOORPLANS_BUCKET` | Private buckets; defaults are `check-images` and `floorplans` |
-| `APP_BASE_URL` | Public HTTPS address phones use to reach the app, so QR codes work |
+| `APP_BASE_URL` | Public HTTPS URL used in QR codes (required in production) |
 | `APP_ENV` | Use `production` on Vercel |
 | `SESSION_COOKIE_SECURE` / `BEHIND_PROXY` | Set both to `true` on Vercel/HTTPS |
-| `PORT` | Defaults to `5222` |
+| `SUPABASE_DB_TIMEOUT` / `SUPABASE_STORAGE_TIMEOUT` | Database and Storage request timeouts in seconds |
+| `PORT` | Defaults to `5222` for local/self-hosted runs |
 
 > Never commit your `.env` file. It is already in `.gitignore`.
 
