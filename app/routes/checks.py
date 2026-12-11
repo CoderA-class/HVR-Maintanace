@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import re
 import uuid
 from xml.sax.saxutils import escape
@@ -10,6 +11,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -23,12 +25,20 @@ from app.db import DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
 from app.helpers import audit, get_room
 from app.periods import CONDITION, INSPECTION, LABELS, period, today_utc
 from app.services.check_image_service import (
+    MAX_CHECK_IMAGES,
     CheckImageStorageError,
     CheckImageValidationError,
+    create_check_image_upload,
     delete_stored_check_images,
     local_image_path,
     prepare_check_images,
+    register_uploaded_check_images,
     store_check_images,
+)
+from app.services.storage_service import (
+    StorageServiceError,
+    create_signed_read_url,
+    storage_configured,
 )
 from app.signatures import signature_bytes
 from app.routes.auth import _csrf_ok, login_required, roles_required
@@ -37,6 +47,7 @@ checks = Blueprint("checks", __name__)
 
 KINDS = {"condition": CONDITION, "inspection": INSPECTION}
 MAX_QTY = 100000
+PENDING_IMAGE_UPLOADS_SESSION_KEY = "_pending_check_image_uploads"
 
 
 def _submission_ids() -> tuple[str | None, str | None]:
@@ -67,6 +78,37 @@ def _discard_uploaded_images(images: list[dict]) -> None:
         delete_stored_check_images(images)
     except CheckImageStorageError:
         current_app.logger.exception("Could not clean up check images after a failed submission")
+
+
+def _pending_image_paths(group_id: str) -> tuple[str, list[str]]:
+    try:
+        group = uuid.UUID(group_id).hex
+    except ValueError as exc:
+        raise CheckImageValidationError("The check photo upload session is invalid.") from exc
+    pending = session.get(PENDING_IMAGE_UPLOADS_SESSION_KEY, {})
+    if not isinstance(pending, dict):
+        pending = {}
+    paths = pending.get(group, [])
+    if not isinstance(paths, list):
+        paths = []
+    return group, paths
+
+
+def _clear_pending_image_uploads(group_id: str) -> None:
+    try:
+        group, paths = _pending_image_paths(group_id)
+    except CheckImageValidationError:
+        return
+    images = [
+        {"storage_provider": "supabase", "storage_path": path}
+        for path in paths
+        if isinstance(path, str) and re.fullmatch(rf"{group}/[0-9a-f]{{32}}\.jpg", path)
+    ]
+    _discard_uploaded_images(images)
+    pending = session.get(PENDING_IMAGE_UPLOADS_SESSION_KEY, {})
+    if isinstance(pending, dict):
+        pending.pop(group, None)
+        session[PENDING_IMAGE_UPLOADS_SESSION_KEY] = pending
 
 
 # ---------------------------------------------------------------- data
@@ -128,6 +170,64 @@ def _done_at(location_id: int, kind: str, start):
 
 
 # ---------------------------------------------------------------- forms
+
+
+@checks.post("/checks/images/upload-url")
+@login_required
+def create_check_image_upload_url():
+    if not _csrf_ok():
+        abort(400)
+    if not storage_configured() or not current_app.config.get("SUPABASE_ANON_KEY"):
+        return jsonify(enabled=False)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Choose your photos again and try the upload."), 400
+    raw_group = str(data.get("submission_id", ""))
+    try:
+        group = uuid.UUID(raw_group).hex
+        _, issued_paths = _pending_image_paths(raw_group)
+        image_index = data.get("image_index")
+        if (
+            not isinstance(image_index, int)
+            or isinstance(image_index, bool)
+            or image_index < 0
+            or image_index >= MAX_CHECK_IMAGES
+            or image_index > len(issued_paths)
+        ):
+            return jsonify(
+                error="The photo upload position is invalid. Choose your photos again."
+            ), 400
+        if image_index == len(issued_paths) and len(issued_paths) >= MAX_CHECK_IMAGES:
+            return jsonify(
+                error=f"Attach no more than {MAX_CHECK_IMAGES} photos to one check."
+            ), 400
+        existing_path = issued_paths[image_index] if image_index < len(issued_paths) else None
+        upload = create_check_image_upload(raw_group, existing_path=existing_path)
+    except (ValueError, CheckImageValidationError) as exc:
+        return jsonify(error=str(exc)), 400
+    except CheckImageStorageError:
+        current_app.logger.exception("Could not prepare a signed check photo upload")
+        return jsonify(error="Photo storage is temporarily unavailable. Try again shortly."), 503
+
+    pending = session.get(PENDING_IMAGE_UPLOADS_SESSION_KEY, {})
+    if not isinstance(pending, dict):
+        pending = {}
+    if len(issued_paths) == image_index:
+        issued_paths = [*issued_paths, upload["storage_path"]]
+    else:
+        issued_paths = [
+            *issued_paths[:image_index],
+            upload["storage_path"],
+            *issued_paths[image_index + 1 :],
+        ]
+    pending[group] = issued_paths
+    session[PENDING_IMAGE_UPLOADS_SESSION_KEY] = pending
+    return jsonify(
+        enabled=True,
+        api_key=current_app.config["SUPABASE_ANON_KEY"],
+        **upload,
+    )
 
 
 @checks.route("/room/<code>/check", methods=["GET", "POST"])
@@ -241,21 +341,41 @@ def check_form(code: str):
         unique_missing = list(dict.fromkeys(missing))
         shown = ", ".join(unique_missing[:8]) + (" ..." if len(unique_missing) > 8 else "")
         ctx["errors"] = f"Please complete the required fields. Missing or invalid: {shown}"
+        if offline_id and request.form.get("check_image_paths"):
+            _clear_pending_image_uploads(offline_id)
         return render_template("check_form.html", **ctx), 400
 
     try:
-        prepared_images = prepare_check_images(
-            request.files.getlist("check_images") + request.files.getlist("check_images_camera")
-        )
+        submitted_paths = request.form.get("check_image_paths", "")
+        direct_upload_submission = bool(submitted_paths)
+        if submitted_paths:
+            if not offline_id:
+                raise CheckImageValidationError("The check photo upload session is invalid.")
+            try:
+                paths = json.loads(submitted_paths)
+            except json.JSONDecodeError as exc:
+                raise CheckImageValidationError("The submitted photo list is invalid.") from exc
+            if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+                raise CheckImageValidationError("The submitted photo list is invalid.")
+            _, issued_paths = _pending_image_paths(offline_id)
+            if any(path not in issued_paths for path in paths) or len(set(paths)) != len(paths):
+                raise CheckImageValidationError(
+                    "One or more photo uploads do not match this check."
+                )
+            stored_images = register_uploaded_check_images(offline_id, paths)
+        else:
+            prepared_images = prepare_check_images(
+                request.files.getlist("check_images") + request.files.getlist("check_images_camera")
+            )
+            stored_images = store_check_images(
+                offline_id or str(uuid.uuid4()),
+                prepared_images,
+            )
     except CheckImageValidationError as exc:
         ctx["errors"] = str(exc)
+        if offline_id and request.form.get("check_image_paths"):
+            _clear_pending_image_uploads(offline_id)
         return render_template("check_form.html", **ctx), 400
-
-    try:
-        stored_images = store_check_images(
-            offline_id or str(uuid.uuid4()),
-            prepared_images,
-        )
     except CheckImageStorageError as exc:
         current_app.logger.exception("Check image storage failed")
         ctx["errors"] = str(exc)
@@ -357,6 +477,8 @@ def check_form(code: str):
     except DB_INTEGRITY_ERROR_TYPES:
         _discard_uploaded_images(stored_images)
         if offline_id:
+            if direct_upload_submission:
+                _clear_pending_image_uploads(offline_id)
             existing = query_one(
                 "SELECT check_id, submitted_by FROM dbo.checks WHERE offline_submission_id = ?",
                 (offline_id,),
@@ -371,8 +493,28 @@ def check_form(code: str):
                 )
         raise
     except Exception:
-        _discard_uploaded_images(stored_images)
+        if not direct_upload_submission:
+            _discard_uploaded_images(stored_images)
         raise
+
+    if direct_upload_submission and offline_id:
+        pending = session.get(PENDING_IMAGE_UPLOADS_SESSION_KEY, {})
+        if isinstance(pending, dict):
+            group = uuid.UUID(offline_id).hex
+            unused_paths = [
+                path
+                for path in pending.get(group, [])
+                if path not in {image["storage_path"] for image in stored_images}
+            ]
+            _discard_uploaded_images(
+                [
+                    {"storage_provider": "supabase", "storage_path": path}
+                    for path in unused_paths
+                    if isinstance(path, str)
+                ]
+            )
+            pending.pop(group, None)
+            session[PENDING_IMAGE_UPLOADS_SESSION_KEY] = pending
 
     audit("check_submitted", "check", f"{kind} room {room['code']} check_id {check_id}")
     flash(
@@ -411,8 +553,18 @@ def check_image(check_id: int, image_id: int):
     ):
         abort(404)
 
+    if image["storage_provider"] == "supabase":
+        try:
+            signed_url = create_signed_read_url(
+                current_app.config["SUPABASE_CHECK_IMAGES_BUCKET"],
+                image["storage_path"],
+            )
+        except StorageServiceError:
+            current_app.logger.exception("Could not create a private check photo link")
+            abort(503, description="This photo is temporarily unavailable. Try again shortly.")
+        return redirect(signed_url, code=302)
     if image["storage_provider"] != "local":
-        abort(503, description="This image is not stored in the configured local image store.")
+        abort(503, description="This photo is not stored in a supported image store.")
 
     try:
         path = local_image_path(image["storage_path"])

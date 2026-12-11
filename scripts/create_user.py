@@ -1,6 +1,6 @@
 """Create a user. Run from the project root:
 
-    python -m scripts.create_user adriaan --role ADMIN --name "Adriaan van der Westhuizen"
+    python -m scripts.create_user sample-admin --role ADMIN --name "Administrator"
 
 The password is typed at a hidden prompt and only its hash is stored.
 """

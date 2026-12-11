@@ -65,7 +65,7 @@ class LoginFlowTests(unittest.TestCase):
         self.assertNotIn('class="login-brand-panel"', markup)
 
     def test_validation_summary_displays_message_text_not_dom_element(self):
-        app_script = (Path(__file__).parents[1] / "app" / "static" / "JS" / "app.js").read_text(
+        app_script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
 
@@ -74,7 +74,7 @@ class LoginFlowTests(unittest.TestCase):
         self.assertNotIn("link.textContent = `${label}: ${message}`;", app_script)
 
     def test_login_uses_native_validation_without_custom_error_summary(self):
-        app_script = (Path(__file__).parents[1] / "app" / "static" / "JS" / "app.js").read_text(
+        app_script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
 

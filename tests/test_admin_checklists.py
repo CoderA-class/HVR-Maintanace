@@ -63,7 +63,7 @@ class AdminChecklistTests(unittest.TestCase):
         self.assertIn(">Checklist items</span>", markup)
 
     def test_inspection_categories_use_full_width_single_column(self):
-        styles = Path(__file__).parents[1] / "app" / "static" / "css" / "mobile-app.css"
+        styles = Path(__file__).parents[1] / "public" / "static" / "css" / "mobile-app.css"
         stylesheet = styles.read_text(encoding="utf-8")
 
         self.assertIn(
@@ -74,10 +74,10 @@ class AdminChecklistTests(unittest.TestCase):
 
     def test_mobile_checklist_items_use_clear_cards_and_keep_table_headers_accessible(self):
         project_root = Path(__file__).parents[1]
-        stylesheet = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        stylesheet = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
-        shared_stylesheet = (project_root / "app" / "static" / "css" / "app.css").read_text(
+        shared_stylesheet = (project_root / "public" / "static" / "css" / "app.css").read_text(
             encoding="utf-8"
         )
         template = (project_root / "app" / "templates" / "admin_checklists_v2.html").read_text(
@@ -94,7 +94,7 @@ class AdminChecklistTests(unittest.TestCase):
 
     def test_checklist_search_hides_categories_without_matching_items(self):
         script = (
-            Path(__file__).parents[1] / "app" / "static" / "JS" / "admin_checklists.js"
+            Path(__file__).parents[1] / "public" / "static" / "JS" / "admin_checklists.js"
         ).read_text(encoding="utf-8")
 
         self.assertIn("[data-checklist-category]", script)

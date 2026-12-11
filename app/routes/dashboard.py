@@ -4,6 +4,7 @@ from pathlib import Path
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     jsonify,
@@ -19,6 +20,12 @@ from app.services.dashboard_service import (
     get_dashboard_data,
     get_room_detail,
     get_room_statuses,
+)
+from app.services.storage_service import (
+    StorageServiceError,
+    download_object,
+    object_info,
+    storage_configured,
 )
 
 dashboard = Blueprint("dashboard", __name__)
@@ -47,7 +54,23 @@ def index():
     for floor in dashboard_data["floors"]:
         svg_key = floor["svg_key"]
         path = _floorplan_path(svg_key)
-        if path is not None:
+        if storage_configured():
+            try:
+                info = object_info(
+                    current_app.config["SUPABASE_FLOORPLANS_BUCKET"],
+                    f"{svg_key}.svg",
+                )
+            except StorageServiceError:
+                current_app.logger.exception("Could not check the floorplan version in Storage")
+                info = None
+            if info is not None:
+                updated_at = info.get("updated_at") or info.get("created_at") or svg_key
+                version = hashlib.sha256(str(updated_at).encode("utf-8")).hexdigest()[:16]
+                floorplan_urls[svg_key] = url_for("dashboard.floorplan", svg_key=svg_key, v=version)
+            elif path is not None:
+                version = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+                floorplan_urls[svg_key] = url_for("dashboard.floorplan", svg_key=svg_key, v=version)
+        elif path is not None:
             version = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
             floorplan_urls[svg_key] = url_for("dashboard.floorplan", svg_key=svg_key, v=version)
     return render_template(
@@ -60,11 +83,27 @@ def index():
 @dashboard.route("/floorplans/<svg_key>.svg")
 @login_required
 def floorplan(svg_key: str):
-    path = _floorplan_path(svg_key)
-    if path is None:
+    if not FLOORPLAN_KEY.fullmatch(svg_key):
         abort(404)
-    response = send_from_directory(path.parent, path.name, mimetype="image/svg+xml")
-    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    path = _floorplan_path(svg_key)
+    data = None
+    if storage_configured():
+        try:
+            data = download_object(
+                current_app.config["SUPABASE_FLOORPLANS_BUCKET"],
+                f"{svg_key}.svg",
+                allow_not_found=True,
+            )
+        except StorageServiceError:
+            current_app.logger.exception("Could not load a floorplan from Supabase Storage")
+            abort(503, description="The floorplan is temporarily unavailable. Try again shortly.")
+    if data is not None:
+        response = Response(data, mimetype="image/svg+xml")
+    elif path is not None:
+        response = send_from_directory(path.parent, path.name, mimetype="image/svg+xml")
+    else:
+        abort(404)
+    response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
     return response
 
 

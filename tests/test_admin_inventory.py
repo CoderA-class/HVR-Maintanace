@@ -100,7 +100,7 @@ class AdminInventoryTests(unittest.TestCase):
 
     def test_sidebar_active_icon_tiles_remain_neutral(self):
         project_root = Path(__file__).parents[1]
-        styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
 
@@ -177,7 +177,7 @@ class AdminInventoryTests(unittest.TestCase):
         self.assertNotIn("201,Class 201", csv_text)
 
     def test_desktop_table_browser_uses_fixed_page_size(self):
-        script = (Path(__file__).parents[1] / "app" / "static" / "JS" / "app.js").read_text(
+        script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
 

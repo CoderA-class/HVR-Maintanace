@@ -1,7 +1,11 @@
-importScripts(__OFFLINE_STORE_URL__);
+importScripts('/static/JS/offline-store.js?v=e7f67183d8afaa2d');
 
-const CACHE_NAME = 'hvr-static-__CACHE_VERSION__';
-const CACHED_ASSETS = __CACHED_ASSETS__;
+const CACHE_NAME = 'hvr-static-vercel-v1';
+const CACHED_ASSETS = [
+    '/static/offline.html?v=4c4e4b36a609cb85',
+    '/static/css/offline.css?v=482fa0ca0f4e292c',
+    '/static/JS/offline-page.js?v=f0e5476344f43a19',
+];
 
 self.addEventListener('install', event => {
     event.waitUntil(
@@ -71,7 +75,7 @@ self.addEventListener('fetch', event => {
     if (request.mode === 'navigate') {
         event.respondWith(
             fetch(request).catch(async () => {
-                const offlinePage = await caches.match('/static/offline.html');
+                const offlinePage = await caches.match('/static/offline.html?v=4c4e4b36a609cb85');
                 return offlinePage || new Response(
                     'You are offline. Return to the open form when your connection is restored.',
                     { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
@@ -107,6 +111,49 @@ async function notifyClients(message) {
     clients.forEach(client => client.postMessage(message));
 }
 
+async function uploadQueuedCheckImages(item) {
+    const imageNames = new Set(['check_images', 'check_images_camera']);
+    const images = item.fields.filter(entry => imageNames.has(entry.name)
+        && entry.value instanceof Blob && entry.value.size > 0);
+    if (!images.length) return;
+
+    const csrf = item.fields.find(entry => entry.name === '_csrf')?.value || '';
+    const paths = [];
+    for (const [imageIndex, image] of images.entries()) {
+        const response = await fetch('/checks/images/upload-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': String(csrf) },
+            body: JSON.stringify({ submission_id: item.id, image_index: imageIndex }),
+            credentials: 'include',
+            cache: 'no-store',
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Photo upload could not be prepared.');
+        if (!result.enabled) return;
+
+        const uploaded = await fetch(result.upload_url, {
+            method: 'PUT',
+            headers: {
+                'apikey': result.api_key,
+                'Authorization': `Bearer ${result.api_key}`,
+                'Content-Type': 'image/jpeg',
+                'x-upsert': 'false',
+            },
+            body: image.value,
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+        });
+        if (!uploaded.ok) throw new Error('A saved photo could not be uploaded.');
+        paths.push(result.storage_path);
+    }
+
+    item.fields = item.fields.filter(entry => !imageNames.has(entry.name));
+    if (paths.length) item.fields.push({ name: 'check_image_paths', value: JSON.stringify(paths) });
+    item.updatedAt = Date.now();
+    await self.HVROfflineStore.put('outbox', item);
+}
+
 async function syncOutbox() {
     const items = (await self.HVROfflineStore.all('outbox'))
         .filter(item => item.state === 'pending' || item.state === 'needs-login')
@@ -115,6 +162,7 @@ async function syncOutbox() {
     for (const item of items) {
         let response;
         try {
+            if (item.kind === 'check') await uploadQueuedCheckImages(item);
             response = await fetch(item.url, {
                 method: 'POST',
                 body: makeFormData(item.fields),

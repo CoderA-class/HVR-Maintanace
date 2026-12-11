@@ -93,16 +93,17 @@ def _get_pool() -> ConnectionPool:
     timeout = int(os.getenv("SUPABASE_DB_TIMEOUT", "30"))
     if timeout <= 0:
         raise ValueError("Connection timeout must be a positive integer")
+    is_vercel = os.getenv("VERCEL") == "1"
     with _pool_lock:
         if _pool is None or _pool_url != url:
             if _pool is not None:
                 _pool.close()
             _pool = ConnectionPool(
                 url,
-                min_size=2,
-                max_size=10,
-                max_idle=120,
-                max_lifetime=1800,
+                min_size=0 if is_vercel else 2,
+                max_size=2 if is_vercel else 10,
+                max_idle=30 if is_vercel else 120,
+                max_lifetime=300 if is_vercel else 1800,
                 timeout=timeout,
                 kwargs={
                     "sslmode": "require",

@@ -6,7 +6,6 @@ import socket
 import zipfile
 from urllib.parse import urlsplit, urlunsplit
 
-from PIL import Image, UnidentifiedImageError
 from flask import (
     Blueprint,
     Response,
@@ -25,24 +24,7 @@ from app.helpers import get_room
 from app.routes.auth import _csrf_ok, login_required, roles_required
 
 rooms = Blueprint("rooms", __name__)
-MAX_QR_IMAGE_BYTES = 2 * 1024 * 1024
-MAX_QR_IMAGE_PIXELS = 20_000_000
 ROOM_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,29}\Z")
-
-
-def _room_code_from_qr(value: str) -> str | None:
-    value = value.strip()
-    if ROOM_CODE.fullmatch(value):
-        return value
-    try:
-        path = urlsplit(value).path
-    except ValueError:
-        return None
-    match = re.fullmatch(r"/room/([^/]+)/?", path)
-    if not match:
-        return None
-    code = match.group(1)
-    return code if ROOM_CODE.fullmatch(code) else None
 
 
 def _lan_ipv4() -> str | None:
@@ -83,7 +65,7 @@ def _is_local_host(host: str) -> bool:
 
 def room_url(code: str) -> str:
     """The address a QR code opens. Set APP_BASE_URL in .env so phones can reach it,
-    e.g. APP_BASE_URL=http://192.168.1.50:5222"""
+    e.g. APP_BASE_URL=https://maintenance.yourschool.example"""
     configured_base = os.getenv("APP_BASE_URL", "").strip()
     base = configured_base or request.host_url
     parts = urlsplit(base)
@@ -198,42 +180,14 @@ def scan_qr():
         abort(400)
     upload = request.files.get("qr_image")
     if upload is None or not upload.filename:
-        flash("Choose or take a photo of a room QR code.", "bad")
-        return redirect(url_for("dashboard.index"))
+        flash("Choose a QR photo, or enter the room number instead.", "bad")
+    else:
+        flash(
+            "QR photo scanning is handled in your browser. Open the in-app scanner or enter the room number.",
+            "bad",
+        )
 
-    image_data = upload.stream.read(MAX_QR_IMAGE_BYTES + 1)
-    if len(image_data) > MAX_QR_IMAGE_BYTES:
-        flash("QR code images must be 2 MB or smaller.", "bad")
-        return redirect(url_for("dashboard.index"))
-
-    try:
-        with Image.open(io.BytesIO(image_data)) as source:
-            if source.format not in {"PNG", "JPEG", "WEBP"}:
-                raise ValueError("Choose a PNG, JPEG, or WebP image.")
-            if source.width * source.height > MAX_QR_IMAGE_PIXELS:
-                raise ValueError("The QR image dimensions are too large.")
-            source.load()
-            image = source.convert("RGB")
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        flash(str(exc) or "The uploaded file is not a readable image.", "bad")
-        return redirect(url_for("dashboard.index"))
-
-    import cv2
-    import numpy as np
-
-    image_array = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
-    decoded, _, _ = cv2.QRCodeDetector().detectAndDecode(image_array)
-    code = _room_code_from_qr(decoded) if decoded else None
-    if code is None:
-        flash("No valid room QR code was found in that image.", "bad")
-        return redirect(url_for("dashboard.index"))
-
-    try:
-        get_room(code)
-    except NotFound:
-        flash("That QR code does not match an active room.", "bad")
-        return redirect(url_for("dashboard.index"))
-    return redirect(url_for("rooms.room_link", code=code))
+    return redirect(url_for("dashboard.index"))
 
 
 @rooms.route("/room/<code>/qr.svg")

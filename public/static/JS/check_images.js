@@ -11,12 +11,36 @@
     const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
     const canEditFiles = typeof DataTransfer !== 'undefined';
     let previewUrls = [];
+    let pendingPreparation = 0;
 
     function assignFiles(input, files) {
         const transfer = new DataTransfer();
         files.forEach(file => transfer.items.add(file));
         input.files = transfer.files;
         filesByInput.set(input, [...input.files]);
+    }
+
+    async function prepareImage(file) {
+        if (typeof createImageBitmap !== 'function') {
+            throw new Error('This browser cannot prepare photos for secure upload. Use a recent browser and try again.');
+        }
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) {
+            bitmap.close?.();
+            throw new Error('This browser cannot prepare photos for secure upload.');
+        }
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close?.();
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+        if (!blob || blob.size > maxBytes) {
+            throw new Error('A prepared photo is larger than 5 MB. Choose a smaller image.');
+        }
+        return new File([blob], 'photo.jpg', { type: 'image/jpeg', lastModified: Date.now() });
     }
 
     function renderPreviews() {
@@ -76,19 +100,33 @@
     }
 
     inputs.forEach(input => {
-        input.addEventListener('change', () => {
+        input.addEventListener('change', async () => {
             const combined = [...(filesByInput.get(input) || []), ...input.files];
+            pendingPreparation += 1;
             try {
                 if (!canEditFiles) throw new Error('File editing is unavailable.');
-                assignFiles(input, combined);
+                if (combined.length > maxFiles) throw new Error(`Choose no more than ${maxFiles} images.`);
+                const normalized = await Promise.all(combined.map(prepareImage));
+                assignFiles(input, normalized);
                 renderPreviews();
-            } catch {
+            } catch (error) {
                 filesByInput.set(input, [...input.files]);
                 renderPreviews();
-                feedback.textContent = 'Choose all images in one selection; this browser cannot combine selections or remove individual images.';
+                feedback.textContent = error.message || 'The selected photos could not be prepared. Choose them again.';
+                feedback.classList.add('form-error');
+                input.setCustomValidity(feedback.textContent);
+            } finally {
+                pendingPreparation -= 1;
             }
         });
     });
+    form.addEventListener('submit', event => {
+        if (pendingPreparation > 0) {
+            event.preventDefault();
+            feedback.textContent = 'Wait for photo preparation to finish, then submit again.';
+            feedback.classList.add('form-error');
+        }
+    }, true);
 
     form.addEventListener('change', event => {
         if (event.target !== form) return;

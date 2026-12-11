@@ -66,6 +66,72 @@
         return data;
     }
 
+    async function prepareCheckImageEntries(entries, submissionId) {
+        const imageNames = new Set(['check_images', 'check_images_camera']);
+        const images = entries.filter(entry => imageNames.has(entry.name)
+            && entry.value instanceof Blob && entry.value.size > 0);
+        if (!images.length) return null;
+
+        const csrf = entries.find(entry => entry.name === '_csrf')?.value || '';
+        const paths = [];
+        for (const [imageIndex, image] of images.entries()) {
+            const response = await fetch('/checks/images/upload-url', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': String(csrf) },
+                body: JSON.stringify({ submission_id: submissionId, image_index: imageIndex }),
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+            let result;
+            try {
+                result = await response.json();
+            } catch {
+                throw new Error('Photo storage could not prepare the upload. Try again shortly.');
+            }
+            if (!response.ok) throw new Error(result.error || 'Photo storage could not prepare the upload.');
+            if (!result.enabled) return null;
+
+            const uploaded = await fetch(result.upload_url, {
+                method: 'PUT',
+                headers: {
+                    'apikey': result.api_key,
+                    'Authorization': `Bearer ${result.api_key}`,
+                    'Content-Type': 'image/jpeg',
+                    'x-upsert': 'false',
+                },
+                body: image.value,
+                mode: 'cors',
+                credentials: 'omit',
+                cache: 'no-store',
+            });
+            if (!uploaded.ok) throw new Error('A photo could not be uploaded. Check your connection and try again.');
+            paths.push(result.storage_path);
+        }
+        return paths;
+    }
+
+    async function submissionEntries(entries, submissionId) {
+        const paths = await prepareCheckImageEntries(entries, submissionId);
+        if (paths === null) return entries;
+        const imageNames = new Set(['check_images', 'check_images_camera']);
+        const result = entries.filter(entry => !imageNames.has(entry.name));
+        if (paths.length) result.push({ name: 'check_image_paths', value: JSON.stringify(paths) });
+        return result;
+    }
+
+    function refreshOutboxSecurityFields(item) {
+        const csrf = document.querySelector('input[name="_csrf"]')?.value;
+        const fields = item.fields.map(entry => entry.name === '_csrf' && csrf
+            ? { ...entry, value: csrf }
+            : entry.name === 'offline_user_id'
+                ? { ...entry, value: userId }
+                : entry);
+        if (csrf && !fields.some(entry => entry.name === '_csrf')) {
+            fields.push({ name: '_csrf', value: csrf, filename: null });
+        }
+        item.fields = fields;
+    }
+
     function meaningful(entries) {
         return entries.some(entry => {
             if (excludedDraftFields.has(entry.name) || entry.name === 'type') return false;
@@ -385,9 +451,10 @@
         await saveDraft();
 
         try {
+            const entries = await submissionEntries(serializeForm(form), activeDraftId);
             const response = await fetch(form.dataset.offlineUrl || location.pathname, {
                 method: 'POST',
-                body: new FormData(form),
+                body: formDataFromEntries(entries),
                 credentials: 'same-origin',
                 cache: 'no-store',
             });
@@ -468,6 +535,14 @@
                 .sort((left, right) => left.createdAt - right.createdAt);
             for (const item of items) {
                 try {
+                    refreshOutboxSecurityFields(item);
+                    if (item.kind === 'check') {
+                        const entries = await submissionEntries(item.fields, item.id);
+                        if (entries !== item.fields) {
+                            item.fields = entries;
+                            await storage.put('outbox', item);
+                        }
+                    }
                     const response = await fetch(item.url, {
                         method: 'POST',
                         body: formDataFromEntries(item.fields),

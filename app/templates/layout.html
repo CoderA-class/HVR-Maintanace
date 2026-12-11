@@ -233,14 +233,13 @@
     <section id="mobile-scan-panel" class="mobile-action-panel" hidden>
         <video id="mobile-qr-video" class="mobile-qr-video" playsinline muted hidden></video>
         <p id="mobile-qr-status" class="form-error" role="status" hidden></p>
-        <form method="post" action="{{ url_for('rooms.scan_qr') }}" enctype="multipart/form-data" class="mobile-qr-upload">
-            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="mobile-qr-upload">
             <label class="field">
                 <span>Use camera or choose a QR photo</span>
-                <input type="file" name="qr_image" accept="image/*" capture="environment" required>
+                <input id="mobile-qr-photo" type="file" accept="image/png,image/jpeg,image/webp" capture="environment">
             </label>
-            <button type="submit" class="btn">Scan photo</button>
-        </form>
+            <button type="button" class="btn" id="mobile-qr-photo-decode">Scan photo</button>
+        </div>
         <button type="button" class="btn mobile-action-back" data-action-back>Back</button>
     </section>
     <section id="mobile-room-panel" class="mobile-action-panel" hidden>

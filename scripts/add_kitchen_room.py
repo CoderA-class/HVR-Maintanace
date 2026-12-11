@@ -1,4 +1,4 @@
-"""Add the room declared in app/static/kitchen.svg to the database.
+"""Add the room declared in public/static/kitchen.svg to the database.
 
 Run from the project root:
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.db import DB_ERROR_TYPES, close_pool, transaction
 
-KITCHEN_FLOORPLAN = Path(__file__).resolve().parent.parent / "app" / "static" / "kitchen.svg"
+KITCHEN_FLOORPLAN = Path(__file__).resolve().parent.parent / "public" / "static" / "kitchen.svg"
 
 
 def read_kitchen_room(path: Path = KITCHEN_FLOORPLAN) -> tuple[str, str, str]:

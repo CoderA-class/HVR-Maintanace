@@ -17,6 +17,11 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import execute, query_one
+from app.services.check_image_service import (
+    CheckImageStorageError,
+    STORAGE_PATH,
+    delete_stored_check_images,
+)
 
 auth = Blueprint("auth", __name__)
 SESSION_RECHECK_SECONDS = 60
@@ -31,7 +36,14 @@ def csrf_token() -> str:
 
 
 def _csrf_ok() -> bool:
-    sent = request.form.get("_csrf", "")
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        body = {}
+    sent = (
+        request.form.get("_csrf", "")
+        or request.headers.get("X-CSRF-Token", "")
+        or body.get("_csrf", "")
+    )
     return bool(sent) and secrets.compare_digest(sent, session.get("_csrf", ""))
 
 
@@ -193,6 +205,19 @@ def logout():
     if not _csrf_ok():
         abort(400)
     user_id = session.get("user_id")
+    pending = session.get("_pending_check_image_uploads", {})
+    if isinstance(pending, dict):
+        images = [
+            {"storage_provider": "supabase", "storage_path": path}
+            for paths in pending.values()
+            if isinstance(paths, list)
+            for path in paths
+            if isinstance(path, str) and STORAGE_PATH.fullmatch(path)
+        ]
+        try:
+            delete_stored_check_images(images)
+        except CheckImageStorageError:
+            current_app.logger.exception("Could not remove unfinished photo uploads at sign-out")
     session.clear()
     if user_id:
         _audit(user_id, "logout")

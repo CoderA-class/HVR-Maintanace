@@ -73,12 +73,34 @@ class SupabaseDatabaseTests(unittest.TestCase):
                 "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
                 "DATABASE_BACKEND": "supabase",
                 "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+                "SUPABASE_URL": "https://project.supabase.co",
+                "SUPABASE_ANON_KEY": "test-public-anon-key",
+                "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
                 "SESSION_COOKIE_SECURE": "true",
                 "APP_BASE_URL": "https://maintenance.example",
             },
         ):
             flask_app = create_app()
         self.assertTrue(flask_app.config["SESSION_COOKIE_SECURE"])
+
+    def test_production_requires_supabase_storage_credentials(self):
+        from app import create_app
+
+        environment = {
+            "APP_ENV": "production",
+            "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
+            "DATABASE_BACKEND": "supabase",
+            "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+            "SUPABASE_URL": "",
+            "SUPABASE_SERVICE_ROLE_KEY": "",
+            "SESSION_COOKIE_SECURE": "true",
+            "APP_BASE_URL": "https://maintenance.example",
+        }
+        with (
+            patch.dict(os.environ, environment),
+            self.assertRaisesRegex(RuntimeError, "SUPABASE_URL, SUPABASE_ANON_KEY"),
+        ):
+            create_app()
 
     def test_select_top_and_placeholders_are_translated(self):
         translated = translate_sql_for_supabase(
@@ -145,7 +167,14 @@ class SupabaseDatabaseTests(unittest.TestCase):
         for migration in (supabase, sql_server):
             self.assertIn("ROW_NUMBER() OVER", migration)
             self.assertIn("ORDER BY submitted_at DESC, check_id DESC", migration)
-            self.assertIn("storage_provider = 'local'", migration)
+        supabase_storage = (
+            project / "supabase" / "migrations" / "20261211140600_supabase_storage.sql"
+        ).read_text(encoding="utf-8")
+        sql_server_storage = (project / "scripts" / "migrate_supabase_storage.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("storage_provider IN ('local', 'supabase')", supabase_storage)
+        self.assertIn("storage_provider IN ('local', 'supabase')", sql_server_storage)
         self.assertIn("occupant_name nvarchar(500)", workflows)
         self.assertIn("ADD COLUMN IF NOT EXISTS session_version", supabase)
         self.assertIn("COL_LENGTH('dbo.users', 'session_version')", sql_server)

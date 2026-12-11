@@ -17,6 +17,7 @@ class MobileRoomActionTests(unittest.TestCase):
                 "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
                 "DATABASE_BACKEND": "supabase",
                 "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+                "SUPABASE_ANON_KEY": "test-public-anon-key",
             },
         )
         self.environment.start()
@@ -58,7 +59,7 @@ class MobileRoomActionTests(unittest.TestCase):
     def test_coop_header_is_omitted_for_insecure_http_origins(self):
         with self.client.session_transaction() as session:
             session.clear()
-        response = self.client.get("/login", base_url="http://192.168.0.21:5222")
+        response = self.client.get("/login", base_url="http://192.0.2.21:5222")
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("Cross-Origin-Opener-Policy", response.headers)
@@ -69,10 +70,10 @@ class MobileRoomActionTests(unittest.TestCase):
             encoding="utf-8"
         )
         design_styles = (
-            project_root / "app" / "static" / "css" / "design-system.css"
+            project_root / "public" / "static" / "css" / "design-system.css"
         ).read_text(encoding="utf-8")
 
-        self.assertNotIn("rel=\"preload\"", base_template)
+        self.assertNotIn('rel="preload"', base_template)
         self.assertIn('font-family: "Inter";', design_styles)
 
     def test_csrf_failures_have_html_and_json_messages(self):
@@ -96,12 +97,12 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_room_choice_modal_has_contrasting_actions_and_mobile_bounds(self):
         project_root = Path(__file__).parents[1]
-        app_styles = (project_root / "app" / "static" / "css" / "app.css").read_text(
+        app_styles = (project_root / "public" / "static" / "css" / "app.css").read_text(
             encoding="utf-8"
         )
-        mobile_styles = (
-            project_root / "app" / "static" / "css" / "mobile-app.css"
-        ).read_text(encoding="utf-8")
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
+            encoding="utf-8"
+        )
 
         with patch(
             "app.routes.rooms.get_room",
@@ -118,12 +119,12 @@ class MobileRoomActionTests(unittest.TestCase):
         markup = response.get_data(as_text=True)
         self.assertIn("Inspection", markup)
         self.assertIn("Condition check", markup)
-        first_action_styles = app_styles.split(
-            ".room-choice-actions .btn:first-child {", 1
-        )[1].split("}", 1)[0]
-        second_action_styles = app_styles.split(
-            ".room-choice-actions .btn:last-child {", 1
-        )[1].split("}", 1)[0]
+        first_action_styles = app_styles.split(".room-choice-actions .btn:first-child {", 1)[
+            1
+        ].split("}", 1)[0]
+        second_action_styles = app_styles.split(".room-choice-actions .btn:last-child {", 1)[
+            1
+        ].split("}", 1)[0]
         self.assertIn("background: var(--accent);", first_action_styles)
         self.assertIn("color: var(--on-accent);", first_action_styles)
         self.assertIn("background: var(--accent-soft);", second_action_styles)
@@ -149,17 +150,56 @@ class MobileRoomActionTests(unittest.TestCase):
         response = self.client.get("/floorplans/seuns_bottom.svg?v=contenthash")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("immutable", response.headers["Cache-Control"])
+        self.assertIn("must-revalidate", response.headers["Cache-Control"])
         response.close()
         dashboard_script = (
-            Path(__file__).parents[1] / "app" / "static" / "JS" / "dashboard.js"
+            Path(__file__).parents[1] / "public" / "static" / "JS" / "dashboard.js"
         ).read_text(encoding="utf-8")
-        worker = (Path(__file__).parents[1] / "app" / "static" / "service-worker.js").read_text(
+        worker = (Path(__file__).parents[1] / "public" / "service-worker.js").read_text(
             encoding="utf-8"
         )
         self.assertIn("floorplanUrls[key]", dashboard_script)
         self.assertNotIn("Date.now()", dashboard_script)
         self.assertIn("url.pathname.startsWith('/floorplans/')", worker)
+
+    def test_check_photo_upload_url_is_csrf_protected_and_session_bound(self):
+        submission_id = "a904fc8c-fb71-43c6-bfcb-adefaedceca6"
+        path = f"{submission_id.replace('-', '')}/0123456789abcdef0123456789abcdef.jpg"
+        with (
+            patch("app.routes.checks.storage_configured", return_value=True),
+            patch(
+                "app.routes.checks.create_check_image_upload",
+                return_value={
+                    "storage_path": path,
+                    "upload_url": "https://project.supabase.co/signed",
+                },
+            ),
+        ):
+            response = self.client.post(
+                "/checks/images/upload-url",
+                json={"submission_id": submission_id, "image_index": 0},
+                headers={"X-CSRF-Token": "test-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["enabled"])
+        with self.client.session_transaction() as session:
+            self.assertEqual(
+                session["_pending_check_image_uploads"][submission_id.replace("-", "")],
+                [path],
+            )
+
+    def test_check_photo_upload_url_rejects_missing_csrf(self):
+        with patch("app.routes.checks.storage_configured", return_value=True):
+            response = self.client.post(
+                "/checks/images/upload-url",
+                json={
+                    "submission_id": "a904fc8c-fb71-43c6-bfcb-adefaedceca6",
+                    "image_index": 0,
+                },
+            )
+
+        self.assertEqual(response.status_code, 400)
 
     def test_staff_room_detail_hides_admin_only_occupants_and_tickets(self):
         detail = {
@@ -216,10 +256,10 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_logout_clears_user_scoped_offline_records(self):
         project = Path(__file__).parents[1]
-        offline_script = (project / "app" / "static" / "JS" / "offline.js").read_text(
+        offline_script = (project / "public" / "static" / "JS" / "offline.js").read_text(
             encoding="utf-8"
         )
-        store_script = (project / "app" / "static" / "JS" / "offline-store.js").read_text(
+        store_script = (project / "public" / "static" / "JS" / "offline-store.js").read_text(
             encoding="utf-8"
         )
         layout = (project / "app" / "templates" / "layout.html").read_text(encoding="utf-8")
@@ -292,14 +332,14 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("Assigned people", markup)
         self.assertIn("Ms. Smith\nMr. Jones", markup)
         self.assertIn('id="room-expand-button"', markup)
-        app_script = (Path(__file__).parents[1] / "app" / "static" / "JS" / "app.js").read_text(
+        app_script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
         self.assertIn("matchingRooms.length <= 5", app_script)
         self.assertIn("Show fewer rooms", app_script)
 
     def test_hidden_empty_states_remain_hidden(self):
-        app_css = Path(__file__).parents[1] / "app" / "static" / "css" / "app.css"
+        app_css = Path(__file__).parents[1] / "public" / "static" / "css" / "app.css"
         styles = app_css.read_text(encoding="utf-8")
 
         self.assertIn(".empty-state[hidden] { display: none !important; }", styles)
@@ -310,7 +350,7 @@ class MobileRoomActionTests(unittest.TestCase):
         schedule = (project_root / "app" / "templates" / "schedule.html").read_text(
             encoding="utf-8"
         )
-        styles = (project_root / "app" / "static" / "css" / "mobile.css").read_text(
+        styles = (project_root / "public" / "static" / "css" / "mobile.css").read_text(
             encoding="utf-8"
         )
 
@@ -328,19 +368,21 @@ class MobileRoomActionTests(unittest.TestCase):
     def test_sidebar_is_fixed_and_mobile_filters_are_centered(self):
         project_root = Path(__file__).parents[1]
         layout = (project_root / "app" / "templates" / "layout.html").read_text(encoding="utf-8")
-        app_script = (project_root / "app" / "static" / "JS" / "app.js").read_text(encoding="utf-8")
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile.css").read_text(
+        app_script = (project_root / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
-        app_styles = (project_root / "app" / "static" / "css" / "app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile.css").read_text(
             encoding="utf-8"
         )
-        dashboard_styles = (project_root / "app" / "static" / "css" / "dashboard.css").read_text(
+        app_styles = (project_root / "public" / "static" / "css" / "app.css").read_text(
             encoding="utf-8"
         )
-        design_styles = (project_root / "app" / "static" / "css" / "design-system.css").read_text(
+        dashboard_styles = (project_root / "public" / "static" / "css" / "dashboard.css").read_text(
             encoding="utf-8"
         )
+        design_styles = (
+            project_root / "public" / "static" / "css" / "design-system.css"
+        ).read_text(encoding="utf-8")
         schedule_template = (project_root / "app" / "templates" / "schedule.html").read_text(
             encoding="utf-8"
         )
@@ -354,7 +396,9 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn('<dialog id="schedule-search-popup"', schedule_template)
         self.assertIn('<dialog id="reports-filter-popup"', reports_template)
         self.assertIn("dialog.modal.app-popup[open]", mobile_styles)
-        self.assertIn("max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 24px);", mobile_styles)
+        self.assertIn(
+            "max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 24px);", mobile_styles
+        )
         self.assertNotIn("border-left: 3px solid #6b91db;", dashboard_styles)
         self.assertNotIn("border-left: 4px solid var(--accent);", design_styles)
         self.assertIn(
@@ -366,10 +410,10 @@ class MobileRoomActionTests(unittest.TestCase):
         schedule_template = (project_root / "app" / "templates" / "schedule.html").read_text(
             encoding="utf-8"
         )
-        app_script = (project_root / "app" / "static" / "JS" / "app.js").read_text(
+        app_script = (project_root / "public" / "static" / "JS" / "app.js").read_text(
             encoding="utf-8"
         )
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile.css").read_text(
             encoding="utf-8"
         )
 
@@ -392,17 +436,20 @@ class MobileRoomActionTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         markup = response.get_data(as_text=True)
-        self.assertIn('<dialog id="reports-filter-popup" class="modal app-popup filter-popup report-filter-popup"', markup)
+        self.assertIn(
+            '<dialog id="reports-filter-popup" class="modal app-popup filter-popup report-filter-popup"',
+            markup,
+        )
         self.assertIn('data-popup-trigger="reports-filter-popup"', markup)
 
     def test_desktop_pages_scroll_and_sidebar_uses_shared_theme(self):
         project_root = Path(__file__).parents[1]
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
-        design_styles = (project_root / "app" / "static" / "css" / "design-system.css").read_text(
-            encoding="utf-8"
-        )
+        design_styles = (
+            project_root / "public" / "static" / "css" / "design-system.css"
+        ).read_text(encoding="utf-8")
         layout = (project_root / "app" / "templates" / "layout.html").read_text(encoding="utf-8")
 
         self.assertIn("overflow-y: auto;", mobile_styles)
@@ -441,7 +488,7 @@ class MobileRoomActionTests(unittest.TestCase):
         dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
             encoding="utf-8"
         )
-        dashboard_css = (project_root / "app" / "static" / "css" / "dashboard.css").read_text(
+        dashboard_css = (project_root / "public" / "static" / "css" / "dashboard.css").read_text(
             encoding="utf-8"
         )
 
@@ -454,10 +501,10 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_floorplan_zoom_is_mobile_only(self):
         project_root = Path(__file__).parents[1]
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
-        dashboard_script = (project_root / "app" / "static" / "JS" / "dashboard.js").read_text(
+        dashboard_script = (project_root / "public" / "static" / "JS" / "dashboard.js").read_text(
             encoding="utf-8"
         )
 
@@ -578,26 +625,26 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_mobile_app_assets_pwa_icons_and_accessible_status_badges(self):
         project_root = Path(__file__).parents[1]
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
-        design_styles = (project_root / "app" / "static" / "css" / "design-system.css").read_text(
+        design_styles = (
+            project_root / "public" / "static" / "css" / "design-system.css"
+        ).read_text(encoding="utf-8")
+        dashboard_script = (project_root / "public" / "static" / "JS" / "dashboard.js").read_text(
             encoding="utf-8"
         )
-        dashboard_script = (project_root / "app" / "static" / "JS" / "dashboard.js").read_text(
+        mobile_script = (project_root / "public" / "static" / "JS" / "mobile.js").read_text(
             encoding="utf-8"
         )
-        mobile_script = (project_root / "app" / "static" / "JS" / "mobile.js").read_text(
-            encoding="utf-8"
-        )
-        service_worker = (project_root / "app" / "static" / "service-worker.js").read_text(
-            encoding="utf-8"
-        )
+        service_worker = (project_root / "public" / "service-worker.js").read_text(encoding="utf-8")
         status_macro = (project_root / "app" / "templates" / "_macros.html").read_text(
             encoding="utf-8"
         )
         manifest = json.loads(
-            (project_root / "app" / "static" / "manifest.webmanifest").read_text(encoding="utf-8")
+            (project_root / "public" / "static" / "manifest.webmanifest").read_text(
+                encoding="utf-8"
+            )
         )
 
         self.assertIn("@font-face", design_styles)
@@ -606,20 +653,40 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("window.loadStatuses = loadStatuses", dashboard_script)
         self.assertIn("if (distance > 110 && dialog.open) dialog.close()", mobile_script)
         self.assertIn("navigator.vibrate?.(8)", mobile_script)
-        self.assertIn("hvr-static-__CACHE_VERSION__", service_worker)
-        self.assertIn("const CACHED_ASSETS = __CACHED_ASSETS__;", service_worker)
+        self.assertIn("const CACHE_NAME = 'hvr-static-vercel-v1';", service_worker)
+        self.assertIn("const CACHED_ASSETS = [", service_worker)
         generated_worker = self.client.get("/service-worker.js").get_data(as_text=True)
-        self.assertNotIn("__CACHED_ASSETS__", generated_worker)
-        self.assertNotIn("__OFFLINE_STORE_URL__", generated_worker)
-        self.assertRegex(generated_worker, r"/static/JS/app\.js\?v=[a-f0-9]{16}")
-        self.assertRegex(generated_worker, r"const CACHE_NAME = 'hvr-static-[a-f0-9]{16}'")
+        self.assertEqual(generated_worker, service_worker)
+        self.assertIn("importScripts('/static/JS/offline-store.js?v=", generated_worker)
+        self.assertIn("cache.put(request, response.clone())", generated_worker)
+        self.assertIn("new BarcodeDetector({ formats: ['qr_code'] })", mobile_script)
+        self.assertIn("const qrPhoto = document.getElementById('mobile-qr-photo')", mobile_script)
+        offline_script = (project_root / "public" / "static" / "JS" / "offline.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("'apikey': result.api_key", offline_script)
+        self.assertIn("'Authorization': `Bearer ${result.api_key}`", offline_script)
         self.assertNotIn("ignoreSearch: true", service_worker)
         self.assertIn("'SUBMITTED': ('submitted', 'Submitted', '')", status_macro)
         self.assertNotIn("Submited", status_macro)
         self.assertEqual(manifest["orientation"], "any")
         self.assertTrue(any(icon["purpose"] == "maskable" for icon in manifest["icons"]))
+        vercel = json.loads((project_root / "vercel.json").read_text(encoding="utf-8"))
+        self.assertEqual(vercel["regions"], ["lhr1"])
+        function = vercel["functions"]["main.py"]
+        self.assertEqual(function["maxDuration"], 60)
+        self.assertIn("public/**", function["includeFiles"])
+        self.assertIn("no-cache", str(vercel["headers"][0]))
+        for path in (
+            "JS/offline-store.js",
+            "offline.html",
+            "css/offline.css",
+            "JS/offline-page.js",
+        ):
+            with self.app.test_request_context("/"):
+                self.assertIn(self.app.jinja_env.globals["static_asset"](path), service_worker)
         for icon in ("icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"):
-            self.assertTrue((project_root / "app" / "static" / "img" / icon).is_file(), icon)
+            self.assertTrue((project_root / "public" / "static" / "img" / icon).is_file(), icon)
         font_response = self.client.get("/static/fonts/InterVariable.woff2")
         icon_response = self.client.get("/static/img/icon-maskable-512.png")
         self.addCleanup(font_response.close)
@@ -637,7 +704,7 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_dashboard_in_progress_card_has_hidden_state_and_mobile_layout(self):
         project_root = Path(__file__).parents[1]
-        dashboard_styles = (project_root / "app" / "static" / "css" / "dashboard.css").read_text(
+        dashboard_styles = (project_root / "public" / "static" / "css" / "dashboard.css").read_text(
             encoding="utf-8"
         )
 
@@ -796,14 +863,14 @@ class MobileRoomActionTests(unittest.TestCase):
         reports.assert_not_called()
 
     def test_mobile_dashboard_styles_allow_the_floorplan_to_fit(self):
-        mobile_css = Path(__file__).parents[1] / "app" / "static" / "css" / "mobile.css"
+        mobile_css = Path(__file__).parents[1] / "public" / "static" / "css" / "mobile.css"
         styles = mobile_css.read_text(encoding="utf-8")
 
         self.assertIn(".dash { flex: 0 0 auto; width: 100%; height: auto;", styles)
         self.assertIn(".dash .plan svg { width: 100%; height: auto; min-width: 0;", styles)
 
     def test_mobile_dashboard_shell_allows_document_scrolling(self):
-        mobile_css = Path(__file__).parents[1] / "app" / "static" / "css" / "mobile.css"
+        mobile_css = Path(__file__).parents[1] / "public" / "static" / "css" / "mobile.css"
         styles = mobile_css.read_text(encoding="utf-8")
 
         self.assertIn(
@@ -818,7 +885,7 @@ class MobileRoomActionTests(unittest.TestCase):
         )
 
     def test_floorplan_svg_groups_keep_room_controls_accessible(self):
-        static_dir = Path(__file__).parents[1] / "app" / "static"
+        static_dir = Path(__file__).parents[1] / "public" / "static"
         floorplans = [
             static_dir / "kitchen.svg",
             *(
@@ -852,13 +919,13 @@ class MobileRoomActionTests(unittest.TestCase):
 
     def test_dashboard_inventory_table_keeps_headings_readable_in_narrow_panels(self):
         project_root = Path(__file__).parents[1]
-        dashboard_script = (project_root / "app" / "static" / "JS" / "dashboard.js").read_text(
+        dashboard_script = (project_root / "public" / "static" / "JS" / "dashboard.js").read_text(
             encoding="utf-8"
         )
-        dashboard_styles = (project_root / "app" / "static" / "css" / "dashboard.css").read_text(
+        dashboard_styles = (project_root / "public" / "static" / "css" / "dashboard.css").read_text(
             encoding="utf-8"
         )
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
 
@@ -866,7 +933,9 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("#tab-inventory {", dashboard_styles)
         self.assertIn("width: max(100%, 560px);", dashboard_styles)
         self.assertIn("word-break: normal;", dashboard_styles)
-        self.assertIn("#room-modal .detail-section:first-child { grid-column: 1 / -1; }", dashboard_styles)
+        self.assertIn(
+            "#room-modal .detail-section:first-child { grid-column: 1 / -1; }", dashboard_styles
+        )
         self.assertIn("#room-modal .detail-table.inventory-condition-table {", dashboard_styles)
         self.assertIn("width: 100%;", dashboard_styles)
         self.assertIn("table-layout: fixed;", dashboard_styles)
@@ -878,16 +947,16 @@ class MobileRoomActionTests(unittest.TestCase):
         dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
             encoding="utf-8"
         )
-        inventory_position = dashboard_template.index('<h3>Inventory &amp; condition</h3>')
-        maintenance_position = dashboard_template.index('<h3>Maintenance</h3>')
-        inspection_position = dashboard_template.index('<h3>Inspection</h3>')
+        inventory_position = dashboard_template.index("<h3>Inventory &amp; condition</h3>")
+        maintenance_position = dashboard_template.index("<h3>Maintenance</h3>")
+        inspection_position = dashboard_template.index("<h3>Inspection</h3>")
         self.assertLess(inventory_position, maintenance_position)
         self.assertLess(maintenance_position, inspection_position)
 
     def test_mobile_standard_tables_keep_headers_inside_scroll_regions(self):
         project_root = Path(__file__).parents[1]
         template_dir = project_root / "app" / "templates"
-        mobile_styles = (project_root / "app" / "static" / "css" / "mobile-app.css").read_text(
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
         )
 

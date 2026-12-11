@@ -22,6 +22,14 @@ from werkzeug.security import generate_password_hash
 from app.db import DB_ERROR_TYPES, DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
 from app.helpers import audit
 from app.routes.auth import _csrf_ok, roles_required
+from app.services.storage_service import (
+    StorageServiceError,
+    delete_object,
+    download_object,
+    object_info,
+    storage_configured,
+    upload_object,
+)
 
 admin = Blueprint("admin", __name__)
 
@@ -207,6 +215,63 @@ def _admin_floorplans() -> tuple[list[dict], list[dict], list[dict]]:
         """
     )
     return floors, sections, rooms
+
+
+def _save_floorplan_database(
+    section_id: int,
+    level_code: str,
+    level_name: str,
+    svg_key: str,
+    floor: dict | None,
+    new_room_codes: list[str],
+    room_names: dict[str, str],
+) -> None:
+    with transaction() as cursor:
+        if floor is not None:
+            floor_id = floor["floor_id"]
+            cursor.execute(
+                "UPDATE dbo.floors SET level_name = ? WHERE floor_id = ?",
+                level_name,
+                floor_id,
+            )
+        else:
+            cursor.execute(
+                "SELECT COALESCE(MAX(sort_order), 0) + 1 "
+                "FROM dbo.floors WITH (UPDLOCK, HOLDLOCK) WHERE section_id = ?",
+                section_id,
+            )
+            sort_order = cursor.fetchone()[0]
+            if sort_order > 255:
+                raise ValueError("This section cannot contain any more floors.")
+            cursor.execute(
+                """
+                INSERT INTO dbo.floors
+                    (section_id, level_code, level_name, svg_key, sort_order)
+                OUTPUT INSERTED.floor_id
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                section_id,
+                level_code,
+                level_name,
+                svg_key,
+                sort_order,
+            )
+            floor_id = cursor.fetchone()[0]
+        cursor.execute("SELECT location_type_id FROM dbo.location_types WHERE code = 'ROOM'")
+        room_type = cursor.fetchone()
+        if room_type is None:
+            raise ValueError("The database has no ROOM location type.")
+        for code in new_room_codes:
+            cursor.execute(
+                """
+                INSERT INTO dbo.locations (floor_id, location_type_id, code, name)
+                VALUES (?, ?, ?, ?)
+                """,
+                floor_id,
+                room_type[0],
+                code,
+                room_names.get(code) or f"Room {code}",
+            )
 
 
 def _render_users(form_user: dict | None = None, form_error: str | None = None):
@@ -782,112 +847,109 @@ def floorplans():
                 )
             new_room_codes = sorted(set(room_codes) - floor_room_codes)
 
-            floorplan_dir = Path(current_app.instance_path) / "floorplans"
-            floorplan_dir.mkdir(parents=True, exist_ok=True)
-            destination = floorplan_dir / f"{svg_key}.svg"
-            bundled_destination = Path(current_app.static_folder) / "floorplans" / f"{svg_key}.svg"
-            if floor is None and (destination.exists() or bundled_destination.exists()):
-                raise ValueError(
-                    "A floorplan file with that key already exists. Contact an administrator."
+            if storage_configured():
+                bucket = current_app.config["SUPABASE_FLOORPLANS_BUCKET"]
+                object_path = f"{svg_key}.svg"
+                previous_exists = object_info(bucket, object_path) is not None
+                if floor is None and previous_exists:
+                    raise ValueError(
+                        "A floorplan file with that key already exists. Contact an administrator."
+                    )
+                previous_data = download_object(bucket, object_path) if previous_exists else None
+                upload_object(bucket, object_path, svg_data, "image/svg+xml", upsert=True)
+                try:
+                    _save_floorplan_database(
+                        section_id,
+                        level_code,
+                        level_name,
+                        svg_key,
+                        floor,
+                        new_room_codes,
+                        room_names,
+                    )
+                except Exception:
+                    try:
+                        if previous_data is None:
+                            delete_object(bucket, object_path)
+                        else:
+                            upload_object(
+                                bucket,
+                                object_path,
+                                previous_data,
+                                "image/svg+xml",
+                                upsert=True,
+                            )
+                    except StorageServiceError:
+                        current_app.logger.exception("Could not restore the prior floorplan object")
+                    raise
+            else:
+                floorplan_dir = Path(current_app.instance_path) / "floorplans"
+                floorplan_dir.mkdir(parents=True, exist_ok=True)
+                destination = floorplan_dir / f"{svg_key}.svg"
+                bundled_destination = (
+                    Path(current_app.static_folder) / "floorplans" / f"{svg_key}.svg"
                 )
+                if floor is None and (destination.exists() or bundled_destination.exists()):
+                    raise ValueError(
+                        "A floorplan file with that key already exists. Contact an administrator."
+                    )
 
-            temp_path = None
-            backup_path = None
-            uploaded_installed = False
-            preserve_backup = False
-            try:
-                with tempfile.NamedTemporaryFile(
-                    mode="wb",
-                    prefix=".floorplan-",
-                    suffix=".tmp",
-                    dir=floorplan_dir,
-                    delete=False,
-                ) as temp:
-                    temp_path = Path(temp.name)
-                    temp.write(svg_data)
-                if destination.exists():
+                temp_path = None
+                backup_path = None
+                uploaded_installed = False
+                preserve_backup = False
+                try:
                     with tempfile.NamedTemporaryFile(
-                        prefix=".floorplan-backup-",
+                        mode="wb",
+                        prefix=".floorplan-",
                         suffix=".tmp",
                         dir=floorplan_dir,
                         delete=False,
-                    ) as backup:
-                        backup_path = Path(backup.name)
-                    backup_path.unlink()
-                    os.replace(destination, backup_path)
-                os.rename(temp_path, destination)
-                temp_path = None
-                uploaded_installed = True
-
-                with transaction() as cursor:
-                    if floor is not None:
-                        floor_id = floor["floor_id"]
-                        cursor.execute(
-                            "UPDATE dbo.floors SET level_name = ? WHERE floor_id = ?",
-                            level_name,
-                            floor_id,
-                        )
-                    else:
-                        cursor.execute(
-                            "SELECT COALESCE(MAX(sort_order), 0) + 1 "
-                            "FROM dbo.floors WITH (UPDLOCK, HOLDLOCK) WHERE section_id = ?",
-                            section_id,
-                        )
-                        sort_order = cursor.fetchone()[0]
-                        if sort_order > 255:
-                            raise ValueError("This section cannot contain any more floors.")
-                        cursor.execute(
-                            """
-                            INSERT INTO dbo.floors
-                                (section_id, level_code, level_name, svg_key, sort_order)
-                            OUTPUT INSERTED.floor_id
-                            VALUES (?, ?, ?, ?, ?)
-                            """,
-                            section_id,
-                            level_code,
-                            level_name,
-                            svg_key,
-                            sort_order,
-                        )
-                        floor_id = cursor.fetchone()[0]
-                    cursor.execute(
-                        "SELECT location_type_id FROM dbo.location_types WHERE code = 'ROOM'"
+                    ) as temp:
+                        temp_path = Path(temp.name)
+                        temp.write(svg_data)
+                    if destination.exists():
+                        with tempfile.NamedTemporaryFile(
+                            prefix=".floorplan-backup-",
+                            suffix=".tmp",
+                            dir=floorplan_dir,
+                            delete=False,
+                        ) as backup:
+                            backup_path = Path(backup.name)
+                        backup_path.unlink()
+                        os.replace(destination, backup_path)
+                    os.rename(temp_path, destination)
+                    temp_path = None
+                    uploaded_installed = True
+                    _save_floorplan_database(
+                        section_id,
+                        level_code,
+                        level_name,
+                        svg_key,
+                        floor,
+                        new_room_codes,
+                        room_names,
                     )
-                    room_type = cursor.fetchone()
-                    if room_type is None:
-                        raise ValueError("The database has no ROOM location type.")
-                    for code in new_room_codes:
-                        cursor.execute(
-                            """
-                            INSERT INTO dbo.locations
-                                (floor_id, location_type_id, code, name)
-                            VALUES (?, ?, ?, ?)
-                            """,
-                            floor_id,
-                            room_type[0],
-                            code,
-                            room_names.get(code) or f"Room {code}",
-                        )
-            except Exception:
-                if backup_path is not None and backup_path.exists():
-                    try:
-                        os.replace(backup_path, destination)
-                        backup_path = None
-                    except OSError:
-                        preserve_backup = True
-                        current_app.logger.exception(
-                            "Could not restore prior floorplan; backup preserved at %s",
-                            backup_path,
-                        )
-                        raise
-                elif uploaded_installed:
-                    destination.unlink(missing_ok=True)
-                raise
-            finally:
-                if temp_path is not None:
-                    temp_path.unlink(missing_ok=True)
-                if backup_path is not None and not preserve_backup:
-                    backup_path.unlink(missing_ok=True)
+                except Exception:
+                    if backup_path is not None and backup_path.exists():
+                        try:
+                            os.replace(backup_path, destination)
+                            backup_path = None
+                        except OSError:
+                            preserve_backup = True
+                            current_app.logger.exception(
+                                "Could not restore prior floorplan; backup preserved at %s",
+                                backup_path,
+                            )
+                            raise
+                    elif uploaded_installed:
+                        destination.unlink(missing_ok=True)
+                    raise
+                finally:
+                    if temp_path is not None:
+                        temp_path.unlink(missing_ok=True)
+                    if backup_path is not None and not preserve_backup:
+                        backup_path.unlink(missing_ok=True)
 
             audit("floorplan_uploaded", "floor", f"{svg_key}: {len(new_room_codes)} rooms added")
             if floor is None:
@@ -904,6 +966,9 @@ def floorplans():
         except (OSError, UnicodeError):
             current_app.logger.exception("Floorplan upload could not be saved")
             flash("Could not save the floorplan. Check file permissions and try again.", "bad")
+        except StorageServiceError:
+            current_app.logger.exception("Floorplan upload could not be saved to private storage")
+            flash("Could not save the floorplan to storage. Try again shortly.", "bad")
         except DB_ERROR_TYPES:
             current_app.logger.exception("Floorplan database update failed")
             flash("The floorplan could not be added because the database update failed.", "bad")

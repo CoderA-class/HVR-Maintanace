@@ -19,7 +19,7 @@ from pathlib import Path
 from app.db import DB_ERROR_TYPES, query_all, transaction
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_FLOORPLAN_DIR = PROJECT_ROOT / "app" / "static" / "floorplans"
+DEFAULT_FLOORPLAN_DIR = PROJECT_ROOT / "public" / "static" / "floorplans"
 
 
 def read_floorplans(folder: Path) -> dict[str, dict[str, str]]:

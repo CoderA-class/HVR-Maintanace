@@ -3,11 +3,11 @@ import math
 import hashlib
 import json
 import logging
+import sys
 from collections import defaultdict, deque
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
-from logging.handlers import RotatingFileHandler
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
@@ -27,7 +27,12 @@ _PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
 class StructuredLogFormatter(logging.Formatter):
     def format(self, record):
         message = record.getMessage()
-        for name in ("FLASK_SECRET_KEY", "SUPABASE_DB_URL", "MSSQL_PASSWORD"):
+        for name in (
+            "FLASK_SECRET_KEY",
+            "SUPABASE_DB_URL",
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "MSSQL_PASSWORD",
+        ):
             secret = os.getenv(name, "")
             if secret:
                 message = message.replace(secret, "[REDACTED]")
@@ -44,7 +49,7 @@ class StructuredLogFormatter(logging.Formatter):
 
 
 def create_app() -> Flask:
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder="../public/static", static_url_path="/static")
 
     secret = os.getenv("FLASK_SECRET_KEY", "").strip()
     if not secret or secret == _PLACEHOLDER_SECRET:
@@ -54,6 +59,9 @@ def create_app() -> Flask:
         raise RuntimeError("SUPABASE_DB_URL must be set when DATABASE_BACKEND=supabase")
     session_secure = _env_bool("SESSION_COOKIE_SECURE", False)
     app_env = os.getenv("APP_ENV", "development").strip().lower()
+    supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    supabase_anon_key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+    storage_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if app_env == "production":
         base_url = os.getenv("APP_BASE_URL", "").strip()
         try:
@@ -70,12 +78,43 @@ def create_app() -> Flask:
             or parsed_base_url.password
         ):
             raise RuntimeError("APP_BASE_URL must be a valid HTTPS URL in production")
+        if not supabase_url or not supabase_anon_key or not storage_key:
+            raise RuntimeError(
+                "SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY "
+                "must be set for production storage."
+            )
+        try:
+            parsed_supabase_url = urlsplit(supabase_url)
+            parsed_supabase_url.port
+        except ValueError as exc:
+            raise RuntimeError("SUPABASE_URL must be a valid HTTPS URL in production") from exc
+        if (
+            parsed_supabase_url.scheme.lower() != "https"
+            or not parsed_supabase_url.hostname
+            or parsed_supabase_url.username
+            or parsed_supabase_url.password
+        ):
+            raise RuntimeError("SUPABASE_URL must be a valid HTTPS URL in production")
+    try:
+        storage_timeout = int(os.getenv("SUPABASE_STORAGE_TIMEOUT", "20"))
+    except ValueError as exc:
+        raise RuntimeError("SUPABASE_STORAGE_TIMEOUT must be a positive integer.") from exc
+    if storage_timeout <= 0:
+        raise RuntimeError("SUPABASE_STORAGE_TIMEOUT must be a positive integer.")
     app.config.update(
         SECRET_KEY=secret,
         APP_VERSION=os.getenv("APP_VERSION", "1.0.0"),
-        MAX_CONTENT_LENGTH=24 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=(4 * 1024 * 1024 if os.getenv("VERCEL") == "1" else 24 * 1024 * 1024),
         DATABASE_BACKEND=backend,
         APP_ENV=app_env,
+        SUPABASE_URL=supabase_url,
+        SUPABASE_ANON_KEY=supabase_anon_key,
+        SUPABASE_SERVICE_ROLE_KEY=storage_key,
+        SUPABASE_STORAGE_TIMEOUT=storage_timeout,
+        SUPABASE_CHECK_IMAGES_BUCKET=os.getenv(
+            "SUPABASE_CHECK_IMAGES_BUCKET", "check-images"
+        ).strip(),
+        SUPABASE_FLOORPLANS_BUCKET=os.getenv("SUPABASE_FLOORPLANS_BUCKET", "floorplans").strip(),
         LOG_LEVEL=os.getenv("LOG_LEVEL", "INFO").upper(),
         PORT=int(os.getenv("PORT", "5222")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -87,11 +126,7 @@ def create_app() -> Flask:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     if app_env == "production":
-        log_dir = Path(app.instance_path) / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
-            log_dir / "app.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
-        )
+        handler = logging.StreamHandler(sys.stdout)
         handler.setFormatter(StructuredLogFormatter())
         app.logger.handlers.clear()
         app.logger.addHandler(handler)
@@ -104,6 +139,7 @@ def create_app() -> Flask:
         "auth.login": (10, 300),
         "rooms.scan_qr": (12, 300),
         "rooms.lookup_room": (40, 60),
+        "checks.create_check_image_upload_url": (40, 300),
     }
 
     @app.before_request
@@ -180,24 +216,7 @@ def create_app() -> Flask:
 
     @app.get("/service-worker.js")
     def service_worker():
-        asset_paths = sorted(
-            path.relative_to(app.static_folder).as_posix()
-            for path in Path(app.static_folder).rglob("*")
-            if path.is_file() and path.name != "service-worker.js"
-        )
-        asset_urls = [static_asset(path) for path in asset_paths]
-        asset_urls.extend(
-            url_for("static", filename=path)
-            for path in ("offline.html", "css/offline.css", "JS/offline-page.js")
-        )
-        asset_manifest = json.dumps(asset_urls)
-        cache_version = hashlib.sha256(asset_manifest.encode("utf-8")).hexdigest()[:16]
-        source = (Path(app.static_folder) / "service-worker.js").read_text(encoding="utf-8")
-        source = source.replace(
-            "__OFFLINE_STORE_URL__", json.dumps(static_asset("JS/offline-store.js"))
-        )
-        source = source.replace("__CACHED_ASSETS__", asset_manifest)
-        source = source.replace("__CACHE_VERSION__", cache_version)
+        source = (Path(app.static_folder).parent / "service-worker.js").read_text(encoding="utf-8")
         response = Response(source, mimetype="application/javascript")
         response.headers["Service-Worker-Allowed"] = "/"
         response.headers["Cache-Control"] = "no-cache"
@@ -211,8 +230,9 @@ def create_app() -> Flask:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; "
-            "font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'self'",
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; "
+            "media-src 'self' blob:; font-src 'self' data:; "
+            "connect-src 'self' https://*.supabase.co; form-action 'self'; frame-ancestors 'self'",
         )
         if request.is_secure:
             response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")

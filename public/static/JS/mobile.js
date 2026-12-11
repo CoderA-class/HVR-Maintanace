@@ -26,6 +26,8 @@
     const roomPanel = document.getElementById('mobile-room-panel');
     const video = document.getElementById('mobile-qr-video');
     const scanStatus = document.getElementById('mobile-qr-status');
+    const qrPhoto = document.getElementById('mobile-qr-photo');
+    const decodePhotoButton = document.getElementById('mobile-qr-photo-decode');
     let cameraStream;
     let scanTimer;
 
@@ -71,6 +73,12 @@
         }
     }
 
+    function openRoomCode(code) {
+        const target = actionSheet.dataset.roomStartUrl.replace('__ROOM__', encodeURIComponent(code));
+        stopScanner();
+        window.location.assign(target);
+    }
+
     async function scanFrame(detector) {
         if (!cameraStream || !video) return;
         if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
@@ -78,21 +86,23 @@
                 const codes = await detector.detect(video);
                 const code = codes.length ? roomCodeFromQr(codes[0].rawValue) : null;
                 if (code) {
-                    stopScanner();
-                    const target = actionSheet.dataset.roomStartUrl.replace('__ROOM__', encodeURIComponent(code));
-                    window.location.assign(target);
+                    openRoomCode(code);
                     return;
                 }
             } catch {
-                showStatus('Could not read the QR code. Try again or choose a photo.');
+                showStatus('Could not read the QR code. Try again or enter the room number.');
             }
         }
         scanTimer = setTimeout(() => scanFrame(detector), 180);
     }
 
     async function startScanner() {
-        if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
-            showStatus('Live scanning is not available here. Choose or take a QR photo instead.');
+        if (!('BarcodeDetector' in window)) {
+            showStatus('QR scanning is not available in this browser. Enter the room number instead.');
+            return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+            showStatus('Camera unavailable. Choose a QR photo or enter the room number.');
             return;
         }
         try {
@@ -107,7 +117,7 @@
             scanFrame(detector);
         } catch {
             stopScanner();
-            showStatus('Camera unavailable. Choose or take a QR photo instead.');
+            showStatus('Camera unavailable. Choose a QR photo or enter the room number.');
         }
     }
 
@@ -120,6 +130,28 @@
         if (actionOptions) actionOptions.hidden = true;
         if (scanPanel) scanPanel.hidden = false;
         startScanner();
+    });
+    decodePhotoButton?.addEventListener('click', async () => {
+        const file = qrPhoto?.files?.[0];
+        if (!file) {
+            showStatus('Choose a QR photo first, or enter the room number.');
+            return;
+        }
+        if (!('BarcodeDetector' in window) || typeof createImageBitmap !== 'function') {
+            showStatus('Photo scanning is not supported in this browser. Enter the room number instead.');
+            return;
+        }
+        try {
+            const bitmap = await createImageBitmap(file);
+            const detector = new BarcodeDetector({ formats: ['qr_code'] });
+            const codes = await detector.detect(bitmap);
+            bitmap.close?.();
+            const code = codes.length ? roomCodeFromQr(codes[0].rawValue) : null;
+            if (code) openRoomCode(code);
+            else showStatus('No room QR code was found in that photo. Try another image or enter the room number.');
+        } catch {
+            showStatus('The QR photo could not be read. Try another photo or enter the room number.');
+        }
     });
     document.getElementById('mobile-room-open')?.addEventListener('click', () => {
         if (actionOptions) actionOptions.hidden = true;

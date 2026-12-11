@@ -55,7 +55,8 @@ def main() -> int:
                       AND definition LIKE '%storage_provider%';
                 END;
                 ALTER TABLE dbo.check_images
-                    ADD CONSTRAINT CK_check_images_provider CHECK (storage_provider = 'local');
+                    ADD CONSTRAINT CK_check_images_provider
+                        CHECK (storage_provider IN ('local', 'supabase'));
                 """
             )
             cursor.execute(

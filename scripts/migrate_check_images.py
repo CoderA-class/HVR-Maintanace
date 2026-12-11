@@ -39,7 +39,7 @@ def main() -> int:
                         CONSTRAINT FK_check_images_checks FOREIGN KEY (check_id)
                             REFERENCES dbo.checks(check_id) ON DELETE CASCADE,
                         CONSTRAINT CK_check_images_provider
-                            CHECK (storage_provider = 'local'),
+                            CHECK (storage_provider IN ('local', 'supabase')),
                         CONSTRAINT CK_check_images_size CHECK (size_bytes > 0)
                     );
 
