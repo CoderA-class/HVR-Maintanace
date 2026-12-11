@@ -1,0 +1,118 @@
+{% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
+{% block title %}Checklist items | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page checklist-admin-page">
+    <header class="page-heading checklist-page-heading">
+        <div><p class="eyebrow">Admin workspace</p><h1>Checklist items</h1><p class="muted">Edit the reusable questions staff see during room checks.</p></div>
+        <label class="field checklist-search"><span>Search checklist items</span><input type="search" data-checklist-search placeholder="Search item or category" autocomplete="off"></label>
+    </header>
+    <div class="checklist-tabs admin-tabs" role="tablist" aria-label="Checklist types">
+        <button type="button" role="tab" id="checklist-tab-condition" aria-controls="checklist-panel-condition" aria-selected="true" data-checklist-tab="condition">Condition checks</button>
+        <button type="button" role="tab" id="checklist-tab-inspection" aria-controls="checklist-panel-inspection" aria-selected="false" data-checklist-tab="inspection" tabindex="-1">Inspections</button>
+    </div>
+
+    <section class="checklist-panel card" id="checklist-panel-condition" role="tabpanel" aria-labelledby="checklist-tab-condition" data-checklist-panel="condition">
+        <div class="section-heading checklist-list-heading">
+            <div><h2>Condition check items</h2><p class="muted">{{ condition_items|length }} questions. Deactivation keeps historical results.</p></div>
+            <button type="button" class="btn primary icon-action" data-dialog-open="condition-add" aria-haspopup="dialog" aria-controls="condition-add"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span></button>
+        </div>
+        <details class="checklist-preview">
+            <summary>How staff see this</summary>
+            <div class="staff-check-preview">
+                {% for item in condition_items if item.is_active %}
+                <article><strong>{{ item.name }}</strong><div>{% for state in condition_states %}<span class="choice">{{ state.name }}</span>{% endfor %}</div></article>
+                {% else %}<p class="muted">No active condition items yet.</p>{% endfor %}
+            </div>
+        </details>
+        {% if condition_items %}
+        <div class="table-wrap checklist-table-wrap"><table class="table checklist-table">
+            <thead><tr><th scope="col">Item</th><th scope="col">Used in</th><th scope="col">Status</th><th scope="col">Order</th></tr></thead>
+            <tbody>{% for item in condition_items %}
+                <tr data-checklist-row data-checklist-sortable="condition" data-item-id="{{ item.id }}" data-search-text="{{ item.name|lower }}">
+                    <td class="checklist-cell-item"><form method="post" class="checklist-rename-form">
+                        <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="rename_condition"><input type="hidden" name="item_id" value="{{ item.id }}">
+                        <button type="button" class="checklist-drag-handle" data-checklist-drag draggable="true" aria-label="Drag to reorder {{ item.name }}" title="Drag to reorder">⋮⋮</button>
+                        <label class="sr-only" for="condition-name-{{ item.id }}">Rename condition item</label><input id="condition-name-{{ item.id }}" name="name" value="{{ item.name }}" maxlength="100" required>
+                        <button type="submit" class="btn small">Save</button>
+                    </form></td>
+                    <td class="checklist-cell-used">{{ item.checks_used or 0 }} submitted check{{ '' if item.checks_used == 1 else 's' }}</td>
+                    <td class="checklist-cell-status">{{ status_badge('ACTIVE' if item.is_active else 'INACTIVE') }}
+                        <form method="post" class="checklist-toggle-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="set_condition_active"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="is_active" value="{{ 0 if item.is_active else 1 }}"><button class="switch-button" type="submit" role="switch" aria-checked="{{ 'true' if item.is_active else 'false' }}" aria-label="{{ 'Deactivate' if item.is_active else 'Activate' }} {{ item.name }}"><span></span>{{ 'Active' if item.is_active else 'Inactive' }}</button></form>
+                        {% if item.is_active == 1 %}<small class="muted">Old reports keep their saved answers.</small>{% endif %}</td>
+                    <td class="checklist-cell-order"><span class="checklist-order-label">Reorder</span><div class="checklist-order-actions">{% for direction, label in [('up', 'Move up'), ('down', 'Move down')] %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="move_condition"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="direction" value="{{ direction }}"><button type="submit" class="icon-btn" aria-label="{{ label }} {{ item.name }}" title="{{ label }}">{{ '↑' if direction == 'up' else '↓' }}</button></form>{% endfor %}</div></td>
+                </tr>
+            {% endfor %}</tbody>
+        </table></div>
+        {% else %}<div class="empty-state" role="status"><span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span><div class="empty-state-copy"><strong>No condition items yet</strong><p>Add the first item to include it in condition checks.</p></div></div>{% endif %}
+    </section>
+
+    <section class="checklist-panel card" id="checklist-panel-inspection" role="tabpanel" aria-labelledby="checklist-tab-inspection" data-checklist-panel="inspection" hidden>
+        <div class="section-heading checklist-list-heading">
+            <div><h2>Inspection items</h2><p class="muted">{{ inspection_items|length }} questions in {{ inspection_items|map(attribute='category')|unique|list|length }} categories.</p></div>
+            <button type="button" class="btn primary icon-action" data-dialog-open="inspection-add" aria-haspopup="dialog" aria-controls="inspection-add"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span></button>
+        </div>
+        <details class="checklist-preview">
+            <summary>How staff see this</summary>
+            <div class="staff-check-preview">{% for category, grouped in inspection_items|groupby('category') %}{% set active_group = grouped|selectattr('is_active')|list %}{% if active_group %}<section><h3>{{ category }}</h3>{% for item in active_group %}<article><strong>{{ item.name }}</strong><div><span class="choice">Yes</span><span class="choice">No</span><span class="choice">N/A</span></div></article>{% endfor %}</section>{% endif %}{% else %}<p class="muted">No inspection items yet.</p>{% endfor %}</div>
+        </details>
+        {% if inspection_items %}
+        <div class="checklist-category-list">
+            {% for category, grouped in inspection_items|groupby('category') %}
+            <details class="checklist-category" open data-checklist-category="{{ category }}">
+                <summary><strong>{{ category }}</strong><span class="muted">{{ grouped|length }} items</span></summary>
+                <form method="post" class="checklist-category-rename"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="rename_category"><input type="hidden" name="old_category" value="{{ category }}"><label class="field"><span>Rename category</span><input name="new_category" value="{{ category }}" maxlength="100" required></label><button type="submit" class="btn small">Save category</button></form>
+                <div class="table-wrap checklist-table-wrap"><table class="table checklist-table"><thead><tr><th scope="col">Item</th><th scope="col">Used in</th><th scope="col">Status</th><th scope="col">Order</th></tr></thead><tbody>
+                    {% for item in grouped %}<tr data-checklist-row data-checklist-sortable="inspection" data-item-id="{{ item.id }}" data-category="{{ category }}" data-search-text="{{ (category ~ ' ' ~ item.name)|lower }}">
+                        <td class="checklist-cell-item"><form method="post" class="checklist-rename-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="rename_inspection"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="category" value="{{ category }}"><button type="button" class="checklist-drag-handle" data-checklist-drag draggable="true" aria-label="Drag to reorder or change category for {{ item.name }}" title="Drag to reorder or change category">⋮⋮</button><label class="sr-only" for="inspection-name-{{ item.id }}">Rename inspection item</label><input id="inspection-name-{{ item.id }}" name="name" value="{{ item.name }}" maxlength="200" required><button type="submit" class="btn small">Save</button></form></td>
+                        <td class="checklist-cell-used">{{ item.checks_used or 0 }} submitted inspection{{ '' if item.checks_used == 1 else 's' }}</td>
+                        <td class="checklist-cell-status">{{ status_badge('ACTIVE' if item.is_active else 'INACTIVE') }}<form method="post" class="checklist-toggle-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="set_inspection_active"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="is_active" value="{{ 0 if item.is_active else 1 }}"><button class="switch-button" type="submit" role="switch" aria-checked="{{ 'true' if item.is_active else 'false' }}" aria-label="{{ 'Deactivate' if item.is_active else 'Activate' }} {{ item.name }}"><span></span>{{ 'Active' if item.is_active else 'Inactive' }}</button></form><small class="muted">Old reports keep their saved answers.</small></td>
+                        <td class="checklist-cell-order"><span class="checklist-order-label">Reorder</span><div class="checklist-order-actions">{% for direction, label in [('up', 'Move up'), ('down', 'Move down')] %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="move_inspection"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="direction" value="{{ direction }}"><button type="submit" class="icon-btn" aria-label="{{ label }} {{ item.name }}" title="{{ label }}">{{ '↑' if direction == 'up' else '↓' }}</button></form>{% endfor %}</div></td>
+                    </tr>{% endfor %}
+                </tbody></table></div>
+            </details>
+            {% endfor %}
+        </div>
+        {% else %}<div class="empty-state" role="status"><span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span><div class="empty-state-copy"><strong>No inspection items yet</strong><p>Add the first item to include it in inspections.</p></div></div>{% endif %}
+    </section>
+    <dialog id="condition-add" class="modal checklist-add-modal" aria-labelledby="condition-add-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="condition-add-title">Add condition check items</h2><p class="muted">Add one question or paste several, one per line.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" class="checklist-add-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add_condition">
+            <label class="field"><span>Condition check item</span><input type="text" name="name" data-checklist-fast-add maxlength="100" placeholder="e.g. Walls and paint" required></label>
+            <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span></button>
+        </form>
+        <form method="post" class="checklist-add-form checklist-bulk-add">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add_condition">
+            <label class="field"><span>Add several (one item per line)</span><textarea name="names" rows="3" maxlength="5200" placeholder="Walls and paint&#10;Windows and locks" required></textarea></label>
+            <button type="submit" class="btn icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add several</span></button>
+        </form>
+    </dialog>
+    <dialog id="inspection-add" class="modal checklist-add-modal" aria-labelledby="inspection-add-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inspection-add-title">Add inspection items</h2><p class="muted">Choose a category, then add one item or several at once.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" class="checklist-add-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add_inspection">
+            <label class="field"><span>Category</span><input type="text" name="category" list="inspection-categories" maxlength="100" placeholder="Choose or add a category" required></label>
+            <label class="field"><span>Inspection item</span><input type="text" name="name" data-checklist-fast-add maxlength="200" placeholder="e.g. Fire exits are clear" required></label>
+            <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span></button>
+        </form>
+        <form method="post" class="checklist-add-form checklist-bulk-add">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add_inspection">
+            <label class="field"><span>Category for these items</span><input type="text" name="category" list="inspection-categories" maxlength="100" required></label>
+            <label class="field"><span>Add several (one item per line)</span><textarea name="names" rows="3" maxlength="10200" placeholder="Fire exits are clear&#10;Extinguishers are in date" required></textarea></label>
+            <button type="submit" class="btn icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add several</span></button>
+        </form>
+        <datalist id="inspection-categories">{% for category, grouped in inspection_items|groupby('category') %}<option value="{{ category }}">{% endfor %}</datalist>
+    </dialog>
+    <p class="muted">Changes affect new checks only. Previously submitted reports retain their original answers.</p>
+</div>
+{% endblock %}
+
+{% block page_scripts %}<script src="{{ static_asset('JS/admin_checklists.js') }}"></script>{% endblock %}

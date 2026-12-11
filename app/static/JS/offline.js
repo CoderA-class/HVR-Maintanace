@@ -1,0 +1,613 @@
+(() => {
+    const storage = window.HVROfflineStore;
+    const shell = document.querySelector('.shell-main');
+    const userId = shell?.dataset.currentUserId || '';
+    const statusNotice = document.getElementById('offline-sync-status');
+    const sessionNotice = document.getElementById('check-session-notices');
+    const sessionList = document.getElementById('check-session-list');
+    const form = document.querySelector('form[data-offline-form]');
+    const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const excludedDraftFields = new Set([
+        '_csrf', 'offline_user_id', 'offline_draft_id', 'offline_submission_id',
+    ]);
+    let activeDraftId = null;
+    let savingTimer = null;
+    let syncing = false;
+    let registration = null;
+    let restoring = false;
+    let submissionPending = false;
+    let stopping = false;
+    let syncFailureNotified = false;
+    const fileRestorePending = new Set();
+
+    function newId() {
+        if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const value = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+        return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+    }
+
+    function setNotice(message) {
+        if (!statusNotice) return;
+        statusNotice.textContent = message;
+        statusNotice.hidden = !message;
+    }
+
+    function notifyToast(message, kind = 'info') {
+        window.HVRToast?.(message, kind);
+    }
+
+    function showStorageError(error) {
+        console.error('Offline data could not be saved.', error);
+        setNotice('Offline saving is unavailable. Keep this page open and reconnect before leaving.');
+        notifyToast('Offline data could not be saved. Keep this page open and reconnect before leaving.', 'error');
+    }
+
+    function serializeForm(target) {
+        return [...new FormData(target).entries()].map(([name, value]) => ({
+            name,
+            value,
+            filename: value instanceof File ? value.name : null,
+        }));
+    }
+
+    function formDataFromEntries(entries) {
+        const data = new FormData();
+        entries.forEach(entry => {
+            if (entry.value instanceof Blob) {
+                data.append(entry.name, entry.value, entry.filename || 'upload');
+            } else {
+                data.append(entry.name, String(entry.value));
+            }
+        });
+        return data;
+    }
+
+    function meaningful(entries) {
+        return entries.some(entry => {
+            if (excludedDraftFields.has(entry.name) || entry.name === 'type') return false;
+            if (entry.value instanceof Blob) return entry.value.size > 0;
+            return String(entry.value).trim() !== '';
+        });
+    }
+
+    async function refreshDashboard() {
+        if (!storage || !userId) return;
+        const [allDrafts, allOutbox] = await Promise.all([
+            storage.all('drafts'),
+            storage.all('outbox'),
+        ]);
+        const outboxById = new Map(
+            allOutbox
+                .filter(item => String(item.userId) === String(userId))
+                .map(item => [item.id, item])
+        );
+        const outboxIds = new Set(allOutbox.map(item => item.id));
+        const now = Date.now();
+        const expiredDrafts = allDrafts.filter(draft =>
+            String(draft.userId) === String(userId)
+                && now - draft.updatedAt > 30 * 24 * 60 * 60 * 1000
+                && !outboxIds.has(draft.id)
+        );
+        await Promise.all(expiredDrafts.map(draft => storage.remove('drafts', draft.id)));
+        const expiredIds = new Set(expiredDrafts.map(draft => draft.id));
+        const drafts = allDrafts
+            .filter(draft => String(draft.userId) === String(userId)
+                && draft.kind === 'check'
+                && !expiredIds.has(draft.id))
+            .sort((left, right) => right.updatedAt - left.updatedAt);
+
+        if (sessionNotice && sessionList) {
+            sessionList.replaceChildren();
+            drafts.forEach(draft => {
+                const pending = outboxById.get(draft.id);
+                const row = document.createElement('article');
+                row.className = 'check-session-item';
+                const detail = document.createElement('div');
+                const title = document.createElement('strong');
+                title.textContent = `${draft.label} · Room ${draft.room}`;
+                const state = document.createElement('p');
+                state.className = 'muted';
+                state.textContent = pending
+                    ? pending.state === 'needs-review'
+                        ? 'Needs review before it can sync.'
+                        : pending.state === 'needs-login'
+                            ? 'Waiting for you to sign in again.'
+                            : 'Saved on this device; waiting to sync.'
+                    : `In progress · saved ${new Date(draft.updatedAt).toLocaleString()}`;
+                detail.append(title, state);
+
+                const resume = document.createElement('a');
+                resume.className = 'btn small draft-resume';
+                resume.href = makeResumeUrl(draft);
+                resume.setAttribute('aria-label', `Resume ${draft.label} for room ${draft.room}`);
+                resume.innerHTML = '<svg aria-hidden="true"><use href="#i-arrow"></use></svg><span>Resume</span>';
+                row.append(detail, resume);
+                sessionList.append(row);
+            });
+            sessionNotice.hidden = drafts.length === 0;
+        }
+
+        const userOutbox = allOutbox.filter(item => String(item.userId) === String(userId));
+        if (!navigator.onLine) {
+            const count = userOutbox.length;
+            setNotice(count
+                ? `Offline · ${count} saved record${count === 1 ? '' : 's'} will sync when you're connected.`
+                : 'Offline · changes to an open form are saved on this device.');
+        } else if (syncing) {
+            setNotice('Syncing saved records…');
+        } else if (userOutbox.some(item => item.state === 'needs-review')) {
+            setNotice('A saved record needs review. Open its in-progress session on the dashboard.');
+        } else if (userOutbox.length) {
+            setNotice(`${userOutbox.length} saved record${userOutbox.length === 1 ? '' : 's'} waiting to sync.`);
+        } else {
+            setNotice('');
+        }
+    }
+
+    function makeResumeUrl(draft) {
+        const url = new URL(draft.url, location.origin);
+        if (url.origin !== location.origin) return location.pathname;
+        url.searchParams.set('resume', draft.id);
+        return `${url.pathname}${url.search}${url.hash}`;
+    }
+
+    async function clearCompleted(id) {
+        if (!storage || !idPattern.test(id)) return;
+        const [draft, queued] = await Promise.all([
+            storage.get('drafts', id),
+            storage.get('outbox', id),
+        ]);
+        if (draft && String(draft.userId) === String(userId)) await storage.remove('drafts', id);
+        if (queued && String(queued.userId) === String(userId)) await storage.remove('outbox', id);
+    }
+
+    async function saveDraft() {
+        if (!form || !storage || !activeDraftId || restoring || stopping) return;
+        let entries = serializeForm(form).filter(entry => !excludedDraftFields.has(entry.name));
+        const existing = await storage.get('drafts', activeDraftId);
+        fileRestorePending.forEach(name => {
+            const selected = entries.some(entry =>
+                entry.name === name && entry.value instanceof Blob && entry.value.size > 0
+            );
+            if (selected) {
+                fileRestorePending.delete(name);
+                return;
+            }
+            entries = entries.filter(entry => entry.name !== name);
+            entries.push(...(existing?.fields || []).filter(entry =>
+                entry.name === name && entry.value instanceof Blob && entry.value.size > 0
+            ));
+        });
+        if (!meaningful(entries) && form.dataset.offlineForm !== 'check') {
+            await storage.remove('drafts', activeDraftId);
+            if (sessionList) await refreshDashboard();
+            return;
+        }
+
+        if (stopping) return;
+        const draft = {
+            id: activeDraftId,
+            userId,
+            kind: form.dataset.offlineForm,
+            checkType: form.dataset.offlineCheckType || '',
+            label: form.dataset.offlineLabel || 'Saved form',
+            room: form.dataset.offlineRoom || '',
+            url: form.dataset.offlineUrl || location.pathname,
+            fields: entries,
+            createdAt: existing?.createdAt || Date.now(),
+            updatedAt: Date.now(),
+        };
+        await storage.put('drafts', draft);
+        if (!existing) notifyToast('Draft saved on this device.', 'success');
+        if (sessionList) await refreshDashboard();
+    }
+
+    function queueDraftSave() {
+        if (!form || restoring) return;
+        clearTimeout(savingTimer);
+        savingTimer = setTimeout(() => saveDraft().catch(showStorageError), 180);
+    }
+
+    async function restoreDraft(draft) {
+        const fieldsByName = new Map();
+        draft.fields.forEach(entry => {
+            const values = fieldsByName.get(entry.name) || [];
+            values.push(entry);
+            fieldsByName.set(entry.name, values);
+        });
+        const controls = [...form.elements];
+        controls.forEach(control => {
+            if (!control.name || excludedDraftFields.has(control.name)) return;
+            const saved = fieldsByName.get(control.name);
+            if (!saved) return;
+            if (control.type === 'radio' || control.type === 'checkbox') {
+                control.checked = saved.some(entry => String(entry.value) === control.value);
+            } else if (control.type === 'file') {
+                const savedFiles = saved.filter(entry => entry.value instanceof Blob);
+                if (!savedFiles.length) return;
+                if (typeof DataTransfer === 'undefined' || typeof File === 'undefined') {
+                    fileRestorePending.add(control.name);
+                    setNotice('Saved photos cannot be restored by this browser. Please choose them again.');
+                    return;
+                }
+                const transfer = new DataTransfer();
+                savedFiles.forEach(entry => {
+                    transfer.items.add(new File(
+                        [entry.value],
+                        entry.filename || 'photo.jpg',
+                        { type: entry.value.type || 'image/jpeg' }
+                    ));
+                });
+                control.files = transfer.files;
+            } else if (control.type !== 'file') {
+                control.value = saved[0].value;
+            }
+        });
+
+        const draftField = form.querySelector('[name="offline_draft_id"]');
+        const submissionField = form.querySelector('[name="offline_submission_id"]');
+        const queued = await storage.get('outbox', draft.id);
+        if (draftField) draftField.value = draft.id;
+        if (submissionField && queued) submissionField.value = draft.id;
+
+        const signatureLoads = [...form.querySelectorAll('[data-signature-pad]')].map(canvas => {
+            const key = canvas.dataset.signaturePad;
+            const signature = fieldsByName.get(key)?.[0]?.value;
+            return signature && canvas._restoreSignature
+                ? canvas._restoreSignature(signature)
+                : Promise.resolve();
+        });
+        await Promise.all(signatureLoads);
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+        form.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    async function initializeForm() {
+        if (!form || !storage || !userId) return;
+        const draftField = form.querySelector('[name="offline_draft_id"]');
+        const submissionField = form.querySelector('[name="offline_submission_id"]');
+        const resumeId = new URLSearchParams(location.search).get('resume');
+        const postedId = draftField?.value || '';
+        activeDraftId = idPattern.test(resumeId || '') ? resumeId : (
+            idPattern.test(postedId) ? postedId : newId()
+        );
+        if (draftField) draftField.value = activeDraftId;
+        const userField = form.querySelector('[name="offline_user_id"]');
+        if (userField) userField.value = userId;
+        if (submissionField) submissionField.value = activeDraftId;
+        const stopButton = form.querySelector('[data-stop-check]');
+        if (stopButton) {
+            stopButton.hidden = false;
+            stopButton.addEventListener('click', async () => {
+                if (!(await window.HVRConfirm(
+                    stopButton.dataset.stopMessage || 'Stop this check and discard its saved data?',
+                    'Stop and discard',
+                ))) return;
+                stopping = true;
+                clearTimeout(savingTimer);
+                stopButton.disabled = true;
+                form.querySelectorAll('[type="submit"]').forEach(button => { button.disabled = true; });
+                try {
+                    await clearCompleted(activeDraftId);
+                    location.assign(stopButton.dataset.stopUrl || '/dashboard');
+                } catch (error) {
+                    stopping = false;
+                    stopButton.disabled = false;
+                    form.querySelectorAll('[type="submit"]').forEach(button => { button.disabled = false; });
+                    showStorageError(error);
+                }
+            });
+        }
+
+        if (resumeId && resumeId === activeDraftId) {
+            restoring = true;
+            const draft = await storage.get('drafts', activeDraftId);
+            if (draft && String(draft.userId) === String(userId)) {
+                const submitButtons = [...form.querySelectorAll('[type="submit"]')];
+                submitButtons.forEach(button => { button.disabled = true; });
+                await restoreDraft(draft);
+                submitButtons.forEach(button => { button.disabled = false; });
+                if (submissionField && await storage.get('outbox', activeDraftId)) {
+                    submissionField.value = activeDraftId;
+                }
+            }
+            restoring = false;
+            const currentUrl = new URL(location.href);
+            const needsReview = currentUrl.searchParams.has('review');
+            currentUrl.searchParams.delete('resume');
+            currentUrl.searchParams.delete('review');
+            history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+            if (needsReview) setNotice('Please review the saved answers and submit again.');
+        } else {
+            await saveDraft();
+        }
+
+        form.addEventListener('input', queueDraftSave);
+        form.addEventListener('change', () => {
+            clearTimeout(savingTimer);
+            saveDraft().catch(showStorageError);
+        });
+        form.addEventListener('submit', event => {
+            if (stopping) {
+                event.preventDefault();
+                return;
+            }
+            if (event.defaultPrevented) return;
+            fileRestorePending.forEach(name => {
+                const control = form.querySelector(`[name="${CSS.escape(name)}"]`);
+                if (control?.files.length) fileRestorePending.delete(name);
+            });
+            if (fileRestorePending.size) {
+                event.preventDefault();
+                setNotice('Choose the saved photos again before submitting this check.');
+                return;
+            }
+            event.preventDefault();
+            if (submissionPending) return;
+            submissionPending = true;
+            const submitButtons = [...form.querySelectorAll('[type="submit"]')];
+            submitButtons.forEach(button => {
+                button.disabled = true;
+                button.classList.add('is-loading');
+                button.setAttribute('aria-busy', 'true');
+            });
+            const submit = navigator.onLine ? submitOnline() : enqueueSubmission();
+            submit
+                .catch(showStorageError)
+                .finally(() => {
+                    submissionPending = false;
+                    submitButtons.forEach(button => {
+                        button.disabled = false;
+                        button.classList.remove('is-loading');
+                        button.removeAttribute('aria-busy');
+                    });
+                });
+        });
+        window.addEventListener('pagehide', () => {
+            clearTimeout(savingTimer);
+            saveDraft().catch(showStorageError);
+        });
+    }
+
+    async function submitOnline() {
+        if (!form || !storage || !activeDraftId) {
+            setNotice('This page cannot save your check. Keep it open until the connection returns.');
+            return;
+        }
+        const submissionField = form.querySelector('[name="offline_submission_id"]');
+        const userField = form.querySelector('[name="offline_user_id"]');
+        if (submissionField) submissionField.value = activeDraftId;
+        if (userField) userField.value = userId;
+        await saveDraft();
+
+        try {
+            const response = await fetch(form.dataset.offlineUrl || location.pathname, {
+                method: 'POST',
+                body: new FormData(form),
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+            if (response.redirected) {
+                if (response.ok && isSuccessfulRedirect({ kind: form.dataset.offlineForm }, response)) {
+                    await clearCompleted(activeDraftId);
+                }
+                location.assign(response.url);
+                return;
+            }
+            if (response.status === 400) {
+                const url = new URL(form.dataset.offlineUrl || location.pathname, location.origin);
+                url.searchParams.set('resume', activeDraftId);
+                url.searchParams.set('review', '1');
+                location.assign(url.href);
+                return;
+            }
+            if (response.status >= 500) {
+                await enqueueSubmission();
+                return;
+            }
+            setNotice(`The server could not accept this record (${response.status}). Your draft is still saved here.`);
+        } catch (error) {
+            console.warn('Submission could not reach the server; saving it for sync.', error);
+            await enqueueSubmission();
+        }
+    }
+
+    async function enqueueSubmission() {
+        if (!form || !storage || !userId) {
+            setNotice('This page cannot save offline. Keep it open until the connection returns.');
+            return;
+        }
+        const draftField = form.querySelector('[name="offline_draft_id"]');
+        const submissionField = form.querySelector('[name="offline_submission_id"]');
+        const userField = form.querySelector('[name="offline_user_id"]');
+        if (draftField) draftField.value = activeDraftId;
+        if (submissionField) submissionField.value = activeDraftId;
+        if (userField) userField.value = userId;
+
+        await saveDraft();
+        const existing = await storage.get('outbox', activeDraftId);
+        const item = {
+            id: activeDraftId,
+            userId,
+            kind: form.dataset.offlineForm,
+            url: form.dataset.offlineUrl || location.pathname,
+            fields: serializeForm(form),
+            state: 'pending',
+            createdAt: existing?.createdAt || Date.now(),
+            updatedAt: Date.now(),
+        };
+        await storage.put('outbox', item);
+        setNotice('Saved on this device. It will sync automatically when you reconnect.');
+        notifyToast(existing
+            ? 'The saved record is queued and will sync when you reconnect.'
+            : 'Your record is queued on this device and will sync when you reconnect.', 'success');
+        await refreshDashboard();
+        await registerBackgroundSync();
+    }
+
+    function isSuccessfulRedirect(item, response) {
+        if (!response.redirected) return false;
+        const target = new URL(response.url, location.origin);
+        if (target.origin !== location.origin) return false;
+        if (item.kind === 'check') return /^\/checks\/\d+\/report$/.test(target.pathname);
+        return target.pathname === '/dashboard';
+    }
+
+    async function processOutbox() {
+        if (!storage || !userId || !navigator.onLine || syncing) return;
+        syncing = true;
+        try {
+            await refreshDashboard();
+            const items = (await storage.all('outbox'))
+                .filter(item => String(item.userId) === String(userId)
+                    && ['pending', 'needs-login', 'account-mismatch'].includes(item.state))
+                .sort((left, right) => left.createdAt - right.createdAt);
+            for (const item of items) {
+                try {
+                    const response = await fetch(item.url, {
+                        method: 'POST',
+                        body: formDataFromEntries(item.fields),
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                    });
+                    if (response.ok && isSuccessfulRedirect(item, response)) {
+                        await clearCompleted(item.id);
+                        syncFailureNotified = false;
+                        if (activeDraftId !== item.id) notifyToast('A saved record synced successfully.', 'success');
+                        if (activeDraftId === item.id) {
+                            location.assign(response.url);
+                            return;
+                        }
+                        continue;
+                    }
+
+                    if (response.status >= 500) throw new Error(`Sync returned ${response.status}.`);
+                    const state = new URL(response.url, location.origin).pathname === '/login'
+                        ? 'needs-login'
+                        : response.status === 403 ? 'account-mismatch' : 'needs-review';
+                    item.state = state;
+                    item.updatedAt = Date.now();
+                    await storage.put('outbox', item);
+                    if (state === 'needs-review') notifyToast('A saved record needs review before it can sync.', 'warning');
+                    else if (state === 'needs-login') notifyToast('Sign in again to sync your saved record.', 'warning');
+                    else if (state === 'account-mismatch') notifyToast('This saved record belongs to a different account.', 'error');
+                } catch (error) {
+                    console.warn('Offline record sync will be retried.', error);
+                    if (!syncFailureNotified) {
+                        notifyToast('Sync could not finish. Your saved record is still on this device.', 'warning');
+                        syncFailureNotified = true;
+                    }
+                    break;
+                }
+            }
+        } catch (error) {
+            showStorageError(error);
+        } finally {
+            syncing = false;
+            await refreshDashboard().catch(showStorageError);
+        }
+    }
+
+    async function registerBackgroundSync() {
+        if (!('serviceWorker' in navigator)) return;
+        try {
+            registration = registration || await navigator.serviceWorker.ready;
+            if (registration.sync) await registration.sync.register('hvr-maintenance-outbox');
+        } catch (error) {
+            console.warn('Background sync could not be registered; sync will retry when the app is open.', error);
+        }
+    }
+
+    async function initializeServiceWorker() {
+        if (!('serviceWorker' in navigator)) return;
+        try {
+            registration = await navigator.serviceWorker.register('/service-worker.js');
+            navigator.serviceWorker.addEventListener('message', event => {
+                const message = event.data || {};
+                if (message.type === 'OUTBOX_SYNCED' && activeDraftId === message.id && message.url) {
+                    location.assign(message.url);
+                    return;
+                }
+                if (message.type === 'OUTBOX_UPDATED') refreshDashboard().catch(showStorageError);
+            });
+            await registerBackgroundSync();
+        } catch (error) {
+            console.warn('Offline app shell could not be installed.', error);
+        }
+    }
+
+    async function prepareLogout(event) {
+        const logoutForm = event.currentTarget;
+        if (logoutForm.dataset.offlineLogoutComplete === 'true') return;
+        event.preventDefault();
+        if (logoutForm.dataset.offlineLogoutPending === 'true') return;
+        logoutForm.dataset.offlineLogoutPending = 'true';
+
+        try {
+            clearTimeout(savingTimer);
+            if (form && activeDraftId) await saveDraft();
+            if (storage && userId) {
+                const [drafts, outbox] = await Promise.all([
+                    storage.all('drafts'),
+                    storage.all('outbox'),
+                ]);
+                const unsyncedIds = new Set(
+                    [...drafts, ...outbox]
+                        .filter(record => String(record.userId) === String(userId))
+                        .map(record => record.id)
+                );
+                if (unsyncedIds.size && !(await window.HVRConfirm(
+                    `Signing out will delete ${unsyncedIds.size} unsynced record${unsyncedIds.size === 1 ? '' : 's'} from this device, including saved signatures and photos. Continue?`,
+                    'Sign out and delete',
+                ))) return;
+
+                stopping = true;
+                await storage.removeUserData(userId);
+            }
+            logoutForm.dataset.offlineLogoutComplete = 'true';
+            logoutForm.requestSubmit();
+        } catch (error) {
+            showStorageError(error);
+        } finally {
+            delete logoutForm.dataset.offlineLogoutPending;
+        }
+    }
+
+    async function init() {
+        await initializeServiceWorker();
+        if (!storage || !userId) return;
+        try {
+            const pageParams = new URLSearchParams(location.search);
+            const completedId = pageParams.get('completed');
+            if (completedId) {
+                await clearCompleted(completedId);
+                const currentUrl = new URL(location.href);
+                currentUrl.searchParams.delete('completed');
+                history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+            }
+            await refreshDashboard();
+            await initializeForm();
+            await processOutbox();
+        } catch (error) {
+            showStorageError(error);
+        }
+    }
+
+    window.addEventListener('offline', () => refreshDashboard().catch(showStorageError));
+    document.querySelectorAll('form[data-offline-logout]').forEach(logoutForm => {
+        logoutForm.addEventListener('submit', prepareLogout);
+    });
+    window.addEventListener('online', () => {
+        setNotice('Connection restored. Syncing saved records…');
+        notifyToast('Connection restored. Syncing saved records…', 'success');
+        processOutbox();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && navigator.onLine) processOutbox();
+    });
+    init();
+})();

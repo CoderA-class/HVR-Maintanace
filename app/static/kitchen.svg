@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" class="floorplan" data-floor="kitchen" role="group" aria-label="Kitchen floorplan">
+  <g class="fp-room" data-room="KITCHEN" data-name="Kitchen" tabindex="0" role="button" aria-label="Kitchen">
+    <path d="M125 95H675V425H125Z"/>
+    <text x="400" y="270" class="fp-num">Kitchen</text>
+  </g>
+</svg>

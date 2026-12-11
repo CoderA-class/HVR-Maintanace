@@ -1,0 +1,11 @@
+.label-card { width: 90mm; margin: 24px auto; padding: 8mm; border: 2px solid #000; text-align: center; background: #fff; color: #000; }
+.label-card img { width: 70mm; height: 70mm; display: block; margin: 0 auto 4mm; }
+.label-card h1 { margin: 0; font-size: 28pt; }
+.label-card p { margin: 2mm 0 0; font-size: 11pt; }
+@media print {
+    .sidebar, .topbar, .app-header, .no-print, .flashes { display: none !important; }
+    .label-card { margin: 0; }
+    .shell-main { margin: 0; }
+    .qr-grid { gap: 8mm; }
+    .qr-tile { break-inside: avoid; border: 1px solid #000; }
+}

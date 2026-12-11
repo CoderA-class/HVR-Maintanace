@@ -1,0 +1,20 @@
+{% macro status_badge(key) -%}
+{%- set badges = {
+    'OPEN': ('pending', 'Pending', 'alert'),
+    'IN_PROGRESS': ('progress', 'In progress', 'dashed'),
+    'DONE': ('success', 'Done', 'check-circle'),
+    'SUBMITTED': ('submitted', 'Submitted', ''),
+    'Submitted': ('submitted', 'Submitted', ''),
+    'FAILED': ('failed', 'Failed', 'x-circle'),
+    'REVIEW': ('review', 'In review', 'scan'),
+    'stale': ('expired', 'Overdue', 'clock'),
+    'not-counted': ('expired', 'Not counted', 'clock'),
+    'ok': ('success', 'OK', 'check-circle'),
+    'warn': ('pending', 'Attention', 'alert'),
+    'bad': ('failed', 'Urgent', 'x-circle'),
+    'ACTIVE': ('success', 'Active', 'check-circle'),
+    'INACTIVE': ('expired', 'Inactive', 'clock')
+} -%}
+{%- set badge = badges.get(key|string, ('expired', key|string|replace('_', ' ')|title, 'clock')) -%}
+<span class="badge {{ badge[0] }}">{% if badge[2] %}<svg aria-hidden="true"><use href="#i-{{ badge[2] }}"/></svg>{% endif %}{{ badge[1] }}</span>
+{%- endmacro %}

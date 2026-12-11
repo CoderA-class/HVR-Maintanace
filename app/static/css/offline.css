@@ -1,0 +1,11 @@
+:root { color-scheme: light; font-family: "Segoe UI", system-ui, sans-serif; color: #1f2c3d; background: #f3f6fa; }
+* { box-sizing: border-box; }
+body { display: grid; min-height: 100vh; margin: 0; place-items: center; padding: 20px; }
+main { width: min(460px, 100%); padding: 28px; border: 1px solid #dbe3ec; border-radius: 8px; background: #fff; box-shadow: 0 4px 14px rgba(31, 44, 61, .08); }
+.mark { display: grid; width: 44px; height: 44px; margin-bottom: 16px; place-items: center; border: 1px solid #9baebe; border-radius: 7px; background: #e7f0f9; font-size: 24px; }
+h1 { margin: 0 0 8px; font-size: 24px; }
+p { color: #5d6c7d; line-height: 1.5; }
+button { min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid #2f6eaa; border-radius: 7px; background: #2f6eaa; color: #fff; cursor: pointer; font: inherit; font-weight: 700; }
+button:hover { background: #24598b; }
+button:active { transform: translateY(1px); background: #1f4e7a; }
+button:focus-visible { outline: 3px solid rgba(47, 110, 170, .4); outline-offset: 2px; }

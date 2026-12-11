@@ -1,0 +1,101 @@
+import io
+import os
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+from PIL import Image
+from werkzeug.datastructures import FileStorage
+
+from app.services.check_image_service import (
+    MAX_IMAGE_BYTES,
+    CheckImageValidationError,
+    PreparedCheckImage,
+    delete_stored_check_images,
+    local_image_path,
+    prepare_check_images,
+    store_check_images,
+)
+
+
+def upload(data: bytes, filename: str = "photo.png") -> FileStorage:
+    return FileStorage(stream=io.BytesIO(data), filename=filename)
+
+
+class CheckImageServiceTests(unittest.TestCase):
+    def test_prepare_image_normalizes_supported_image_to_jpeg(self):
+        source = io.BytesIO()
+        Image.new("RGB", (20, 10), color="teal").save(source, format="PNG")
+
+        prepared = prepare_check_images([upload(source.getvalue())])
+
+        self.assertEqual(len(prepared), 1)
+        self.assertEqual(prepared[0].file_name, "photo.png")
+        with Image.open(io.BytesIO(prepared[0].content)) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertEqual(image.size, (20, 10))
+
+    def test_prepare_image_accepts_upload_larger_than_previous_three_megabyte_limit(self):
+        source = io.BytesIO()
+        Image.new("RGB", (20, 10), color="teal").save(source, format="PNG")
+        data = source.getvalue()
+        data += b"\0" * (4 * 1024 * 1024 - len(data))
+
+        prepared = prepare_check_images([upload(data)])
+
+        self.assertEqual(len(prepared), 1)
+        self.assertEqual(MAX_IMAGE_BYTES, 5 * 1024 * 1024)
+
+    def test_image_preview_shows_only_preview_and_remove_control(self):
+        project_root = Path(__file__).parents[1]
+        script = (project_root / "app" / "static" / "JS" / "check_images.js").read_text(
+            encoding="utf-8"
+        )
+        template = (project_root / "app" / "templates" / "check_form.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertNotIn("file.name", script)
+        self.assertIn("remove.setAttribute('aria-label', 'Remove image')", script)
+        self.assertIn("Each image can be up to 5 MB.", template)
+        self.assertIn("const maxBytes = 5 * 1024 * 1024;", script)
+
+    def test_prepare_images_rejects_too_many_and_oversized_uploads(self):
+        with self.assertRaises(CheckImageValidationError):
+            prepare_check_images([upload(b"x") for _ in range(5)])
+        with self.assertRaises(CheckImageValidationError):
+            prepare_check_images([upload(b"x" * (MAX_IMAGE_BYTES + 1))])
+
+    def test_prepare_image_rejects_unreadable_content(self):
+        with self.assertRaises(CheckImageValidationError):
+            prepare_check_images([upload(b"not an image")])
+
+    def test_local_image_storage_round_trips_and_deletes(self):
+        with tempfile.TemporaryDirectory() as instance_path:
+            app = Flask(__name__, instance_path=instance_path)
+            image = PreparedCheckImage(file_name="photo.png", content=b"jpeg bytes")
+            with (
+                app.app_context(),
+                patch.dict(
+                    os.environ,
+                    {
+                        "SUPABASE_URL": "",
+                        "SUPABASE_SERVICE_ROLE_KEY": "",
+                        "SUPABASE_STORAGE_BUCKET": "check-images",
+                    },
+                ),
+            ):
+                stored = store_check_images(str(uuid.uuid4()), [image])
+                path = local_image_path(stored[0]["storage_path"])
+                self.assertEqual(stored[0]["storage_provider"], "local")
+                self.assertEqual(path.read_bytes(), image.content)
+
+                delete_stored_check_images(stored)
+                self.assertFalse(path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

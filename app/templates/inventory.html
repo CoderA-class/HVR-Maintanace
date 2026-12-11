@@ -1,0 +1,228 @@
+{% extends 'layout.html' %}
+{% from '_macros.html' import status_badge %}
+{% block title %}Inventory | HVR Maintenance{% endblock %}
+
+{% block page %}
+<div class="page inventory-page">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Admin workspace</p>
+            <h1>Inventory</h1>
+            <p class="muted">One catalogue for room assignments, expected quantities, and counted stock.</p>
+        </div>
+    </header>
+
+    <div class="inventory-tabs admin-tabs" role="tablist" aria-label="Inventory views">
+        <button type="button" role="tab" id="inventory-tab-catalogue" aria-controls="inventory-panel-catalogue" aria-selected="true" data-inventory-tab="catalogue">Catalogue</button>
+        <button type="button" role="tab" id="inventory-tab-by-room" aria-controls="inventory-panel-by-room" aria-selected="false" data-inventory-tab="by-room" tabindex="-1">By room</button>
+        <button type="button" role="tab" id="inventory-tab-overview" aria-controls="inventory-panel-overview" aria-selected="false" data-inventory-tab="overview" tabindex="-1">Overview &amp; discrepancies</button>
+    </div>
+
+    <section class="inventory-panel card" id="inventory-panel-catalogue" role="tabpanel" aria-labelledby="inventory-tab-catalogue" data-inventory-panel="catalogue">
+        <div class="section-heading">
+            <div><h2>Item catalogue</h2><p class="muted">{{ items|length }} item types; deactivated items remain in saved reports.</p></div>
+        </div>
+        <div class="inventory-toolbar">
+            <label class="field inventory-search"><span>Search items</span><input type="search" data-inventory-search placeholder="Search name or description" autocomplete="off"></label>
+            <div class="inventory-action-group" role="group" aria-label="Catalogue actions">
+                <button type="button" class="btn primary icon-action" data-dialog-open="inventory-add-modal" aria-haspopup="dialog" aria-controls="inventory-add-modal">
+                    <svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span>
+                </button>
+                <button type="button" class="btn icon-action" data-dialog-open="inventory-import-modal" aria-haspopup="dialog" aria-controls="inventory-import-modal">
+                    <svg aria-hidden="true"><use href="#i-upload"/></svg><span>Import CSV</span>
+                </button>
+                <a class="btn icon-action" href="{{ url_for('inventory.export_catalogue') }}">
+                    <svg aria-hidden="true"><use href="#i-download"/></svg><span>Export CSV</span>
+                </a>
+            </div>
+        </div>
+        {% if items %}
+        <div class="table-wrap inventory-table-wrap">
+            <table class="table inventory-catalogue-table">
+                <thead><tr><th scope="col">Item</th><th scope="col">Description</th><th scope="col">Used in</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                {% for item in items %}
+                <tr data-inventory-row data-search-text="{{ (item.name ~ ' ' ~ (item.description or ''))|lower }}">
+                    <td class="inventory-cell-item"><strong>{{ item.name }}</strong></td>
+                    <td class="inventory-cell-description">{{ item.description or 'No description' }}</td>
+                    <td class="inventory-cell-used">{{ item.rooms_used }} room{{ '' if item.rooms_used == 1 else 's' }}</td>
+                    <td class="inventory-cell-status">{{ status_badge('ACTIVE' if item.is_active else 'INACTIVE') }}</td>
+                    <td class="inventory-cell-actions inventory-row-actions">
+                        <button type="button" class="btn small icon-action" data-inventory-edit
+                                data-edit-url="{{ url_for('inventory.edit_item_type', item_id=item.id) }}"
+                                data-item-name="{{ item.name }}" data-item-description="{{ item.description or '' }}"
+                                aria-haspopup="dialog" aria-controls="inventory-edit-modal">
+                            <svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span>
+                        </button>
+                        <form method="post" action="{{ url_for('inventory.set_item_type_active', item_id=item.id) }}">
+                            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                            <input type="hidden" name="is_active" value="{{ 0 if item.is_active else 1 }}">
+                            <button type="submit" class="switch-button" role="switch" aria-checked="{{ 'true' if item.is_active else 'false' }}" aria-label="{{ 'Deactivate' if item.is_active else 'Activate' }} {{ item.name }}"><span></span>{{ 'Active' if item.is_active else 'Inactive' }}</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state" role="status"><span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-box"/></svg></span><div class="empty-state-copy"><strong>No inventory items yet</strong><p>Add an item above or import a CSV catalogue.</p></div></div>
+        {% endif %}
+    </section>
+
+    <section class="inventory-panel card" id="inventory-panel-by-room" role="tabpanel" aria-labelledby="inventory-tab-by-room" data-inventory-panel="by-room" hidden>
+        <div class="section-heading"><div><h2>Assign inventory to rooms</h2><p class="muted">Select rooms and set a default quantity once, or copy all inventory from a room.</p></div></div>
+        <div class="inventory-workflows">
+            <button type="button" class="inventory-workflow-card" data-dialog-open="inventory-assign-modal" aria-haspopup="dialog" aria-controls="inventory-assign-modal">
+                <svg aria-hidden="true"><use href="#i-plus"/></svg>
+                <span class="inventory-workflow-copy"><strong>Assign an item</strong><small>Choose a catalogue item, quantity, and rooms.</small></span>
+                <svg class="inventory-workflow-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+            <button type="button" class="inventory-workflow-card" data-dialog-open="inventory-copy-modal" aria-haspopup="dialog" aria-controls="inventory-copy-modal">
+                <svg aria-hidden="true"><use href="#i-box"/></svg>
+                <span class="inventory-workflow-copy"><strong>Copy from a room</strong><small>Reuse one room’s inventory across other rooms.</small></span>
+                <svg class="inventory-workflow-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
+        </div>
+    </section>
+
+    <section class="inventory-panel card" id="inventory-panel-overview" role="tabpanel" aria-labelledby="inventory-tab-overview" data-inventory-panel="overview" hidden>
+        <div class="section-heading inventory-overview-heading">
+            <div><h2>Expected vs last counted</h2><p class="muted">Only submitted checks are included; historical reports remain unchanged.</p></div>
+            <div class="inventory-overview-actions" role="group" aria-label="Inventory overview actions">
+                <details class="filter-disclosure inventory-filter-disclosure">
+                    <summary class="btn icon-action" aria-controls="inventory-overview-filter-panel"><svg aria-hidden="true"><use href="#i-filter"/></svg><span>Filter</span></summary>
+                    <div class="filter-popover inventory-filter-popover" id="inventory-overview-filter-panel">
+                        <label class="field"><span>Section</span><select data-inventory-filter="section"><option value="">All sections</option>{% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}</select></label>
+                        <label class="field"><span>Floor</span><select data-inventory-filter="floor"><option value="">All floors</option>{% for floor in floors %}<option value="{{ floor }}">{{ floor }}</option>{% endfor %}</select></label>
+                        <label class="switch-filter"><input type="checkbox" data-inventory-filter="problems"><span>Problems only</span></label>
+                    </div>
+                </details>
+                <a class="btn icon-action" data-inventory-export href="{{ url_for('inventory.export_inventory') }}"><svg aria-hidden="true"><use href="#i-download"/></svg><span>Export CSV</span></a>
+            </div>
+        </div>
+        {% if discrepancies %}
+        <div class="table-wrap inventory-table-wrap">
+            <table class="table inventory-discrepancy-table">
+                <thead><tr><th scope="col">Room</th><th scope="col">Item</th><th scope="col">Expected / counted</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                <tbody>
+                {% for row in discrepancies %}
+                <tr data-inventory-discrepancy data-section="{{ row.section_name }}" data-floor="{{ row.level_name }}" data-problem="{{ 'true' if row.actual is not none and row.actual != row.expected else 'false' }}">
+                    <td class="inventory-room-name"><strong>{{ row.room_name }}</strong><small class="muted">{{ row.section_name }} · {{ row.level_name }}</small></td>
+                    <td class="inventory-item-name">{{ row.item_name }}</td>
+                    <td class="inventory-quantities"><span><strong>Expected</strong> {{ row.expected }}</span><span><strong>Counted</strong> {{ row.actual if row.actual is not none else 'Never counted' }}</span></td>
+                    <td class="inventory-status">{% if row.actual is none %}{{ status_badge('not-counted') }}{% elif row.actual == row.expected %}{{ status_badge('DONE') }}{% else %}{{ status_badge('warn') }}{% endif %}</td>
+                    <td class="inventory-action"><a class="btn small icon-action" href="{{ url_for('admin.edit_room', code=row.room_code) }}"><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Manage room</span></a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state" role="status"><span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-check-circle"/></svg></span><div class="empty-state-copy"><strong>No room inventory to compare yet</strong><p>Assign catalogue items to rooms to see expected and counted quantities.</p></div></div>
+        {% endif %}
+    </section>
+
+    <dialog id="inventory-add-modal" class="modal inventory-modal" aria-labelledby="inventory-add-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inventory-add-title">Add catalogue item</h2><p class="muted">Create an item that can be assigned to rooms.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" action="{{ url_for('inventory.add_item_type') }}" class="stack">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field"><span>Item name</span><input type="text" name="name" maxlength="100" required placeholder="e.g. Projector"></label>
+            <label class="field"><span>Description</span><input type="text" name="description" maxlength="500" placeholder="Optional details"></label>
+            <div class="actions">
+                <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add item</span></button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="inventory-edit-modal" class="modal inventory-modal" aria-labelledby="inventory-edit-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inventory-edit-title">Edit catalogue item</h2><p class="muted">Changes apply to future room assignments.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" action="#" class="stack" data-inventory-edit-form>
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field"><span>Item name</span><input type="text" name="name" maxlength="100" required data-inventory-edit-name></label>
+            <label class="field"><span>Description</span><input type="text" name="description" maxlength="500" placeholder="Optional details" data-inventory-edit-description></label>
+            <div class="actions">
+                <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-save"/></svg><span>Save changes</span></button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="inventory-import-modal" class="modal inventory-modal" aria-labelledby="inventory-import-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inventory-import-title">Import catalogue</h2><p class="muted">Upload a CSV with name and description columns.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" action="{{ url_for('inventory.import_catalogue') }}" enctype="multipart/form-data" class="stack">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field"><span>Catalogue CSV file</span><input type="file" name="file" accept=".csv,text/csv" required></label>
+            <div class="actions">
+                <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-upload"/></svg><span>Import CSV</span></button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="inventory-assign-modal" class="modal inventory-modal" aria-labelledby="inventory-assign-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inventory-assign-title">Assign inventory to rooms</h2><p class="muted">Choose an item and set its expected quantity for selected rooms.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" action="{{ url_for('inventory.bulk_assign') }}" class="stack inventory-bulk-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <div class="form-grid">
+                <label class="field"><span>Catalogue item</span><select name="item_type_id" required><option value="">Choose an active item</option>{% for item in items if item.is_active %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
+                <label class="field"><span>Default expected quantity</span><input type="number" name="expected_qty" min="0" max="99999" value="1" required></label>
+            </div>
+            <fieldset class="inventory-room-picker"><legend>Rooms</legend>
+                {% for section_name, section_rooms in rooms|groupby('section_name') %}
+                <details class="inventory-room-group" open>
+                    <summary>{{ section_name }} <span class="muted">{{ section_rooms|length }} rooms</span></summary>
+                    {% for level_name, floor_rooms in section_rooms|groupby('level_name') %}
+                    <fieldset class="inventory-floor-group"><legend>{{ level_name }}</legend>
+                        <label class="inventory-select-group"><input type="checkbox" data-select-room-group="{{ section_name }}|{{ level_name }}"><span>Select all rooms on this floor</span></label>
+                        <div class="inventory-room-checkboxes">
+                            {% for room in floor_rooms %}
+                            <label><input type="checkbox" name="room_ids" value="{{ room.id }}" data-room-group="{{ section_name }}|{{ level_name }}"><span>{{ room.name }}</span></label>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
+                    {% endfor %}
+                </details>
+                {% else %}<p class="muted">No active rooms are available.</p>{% endfor %}
+            </fieldset>
+            <div class="actions">
+                <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Assign to selected rooms</span></button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="inventory-copy-modal" class="modal inventory-modal" aria-labelledby="inventory-copy-title" data-app-dialog>
+        <div class="modal-head">
+            <div><h2 id="inventory-copy-title">Copy inventory from a room</h2><p class="muted">Matching items update expected quantity; missing items are added. Check history is unchanged.</p></div>
+            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+        <form method="post" action="{{ url_for('inventory.copy_room_inventory') }}" class="stack inventory-copy-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field"><span>Copy from</span><select name="source_room_id" required><option value="">Choose a source room</option>{% for room in rooms %}<option value="{{ room.id }}">{{ room.name }} · {{ room.section_name }} · {{ room.level_name }}</option>{% endfor %}</select></label>
+            <fieldset class="inventory-room-picker"><legend>Copy to rooms</legend><div class="inventory-room-checkboxes">{% for room in rooms %}<label><input type="checkbox" name="target_room_ids" value="{{ room.id }}"><span>{{ room.name }} <small class="muted">{{ room.section_name }} · {{ room.level_name }}</small></span></label>{% else %}<p class="muted">No active rooms are available.</p>{% endfor %}</div></fieldset>
+            <div class="actions">
+                <button type="submit" class="btn primary icon-action"><svg aria-hidden="true"><use href="#i-box"/></svg><span>Copy room inventory</span></button>
+                <button type="button" class="btn" data-dialog-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{{ static_asset('JS/inventory.js') }}"></script>
+{% endblock %}

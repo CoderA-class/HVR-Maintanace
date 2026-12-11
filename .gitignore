@@ -1,0 +1,51 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+
+# Python / virtualenvs
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+node_modules/
+*.zip
+logs/
+
+# IDE & OS metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Runtime data, local DBs & logs
+instance/
+instance/uploads/
+instance/floorplans/
+instance/check-images/
+app/static/floorplans/uploads/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+*.dump
+*.sql.bak
