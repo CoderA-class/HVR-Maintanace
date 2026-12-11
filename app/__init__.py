@@ -12,12 +12,12 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
-from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, make_response, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.blueprints import register_blueprints
 from app.db import DB_ERROR_TYPES, _env_bool, database_backend, query_one
+from app.env import load_dotenv
 
 load_dotenv()
 

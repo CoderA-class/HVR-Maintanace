@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +15,19 @@ from app.db import (
 
 
 class SupabaseDatabaseTests(unittest.TestCase):
+    def test_app_imports_on_vercel_without_dotenv(self):
+        environment = {**os.environ, "VERCEL": "1"}
+        result = subprocess.run(
+            [sys.executable, "-c", "import sys; sys.modules['dotenv'] = None; import app"],
+            cwd=Path(__file__).parents[1],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_structured_logs_redact_configured_secrets(self):
         from app import StructuredLogFormatter
 

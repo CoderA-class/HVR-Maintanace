@@ -6,14 +6,14 @@ from functools import lru_cache
 
 import psycopg
 from psycopg_pool import ConnectionPool
+from sqlglot.errors import SqlglotError
 
 try:
     import pyodbc
 except ImportError:  # Supabase-only deployment
     pyodbc = None
 import sqlglot
-from dotenv import load_dotenv
-from sqlglot.errors import SqlglotError
+from app.env import load_dotenv
 
 load_dotenv()
 
