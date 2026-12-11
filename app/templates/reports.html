@@ -26,7 +26,7 @@
         </div>
     </header>
 
-    <div id="reports-filter-popup" class="app-popup filter-popup report-filter-popup" hidden>
+    <dialog id="reports-filter-popup" class="modal app-popup filter-popup report-filter-popup" aria-labelledby="reports-filter-title">
         <div class="popup-heading">
             <div>
                 <h2 id="reports-filter-title">Filter reports</h2>
@@ -76,7 +76,7 @@
                 <button type="button" class="btn" data-popup-close>Close</button>
             </div>
         </form>
-    </div>
+    </dialog>
 
     <div class="report-results-heading">
         <div><h2>Records <span class="result-count">{{ records|length }}</span></h2></div>

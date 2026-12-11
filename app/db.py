@@ -6,6 +6,7 @@ from functools import lru_cache
 
 import psycopg
 from psycopg_pool import ConnectionPool
+
 try:
     import pyodbc
 except ImportError:  # Supabase-only deployment
@@ -44,18 +45,18 @@ class DatabaseDialectError(RuntimeError):
     pass
 
 
-DB_ERROR_TYPES = tuple(t for t in (
-    getattr(pyodbc, "Error", None), psycopg.Error, DatabaseConfigurationError) if t)
-DB_INTEGRITY_ERROR_TYPES = tuple(t for t in (
-    getattr(pyodbc, "IntegrityError", None), psycopg.IntegrityError) if t)
+DB_ERROR_TYPES = tuple(
+    t for t in (getattr(pyodbc, "Error", None), psycopg.Error, DatabaseConfigurationError) if t
+)
+DB_INTEGRITY_ERROR_TYPES = tuple(
+    t for t in (getattr(pyodbc, "IntegrityError", None), psycopg.IntegrityError) if t
+)
 
 
 def database_backend() -> str:
     backend = os.getenv("DATABASE_BACKEND", "mssql").strip().lower()
     if backend not in {"mssql", "supabase"}:
-        raise DatabaseConfigurationError(
-            "DATABASE_BACKEND must be either 'mssql' or 'supabase'."
-        )
+        raise DatabaseConfigurationError("DATABASE_BACKEND must be either 'mssql' or 'supabase'.")
     return backend
 
 
@@ -82,9 +83,7 @@ def _supabase_url() -> str:
             "SUPABASE_DB_URL must be set when DATABASE_BACKEND='supabase'."
         )
     if not connection_string.lower().startswith(("postgresql://", "postgres://")):
-        raise DatabaseConfigurationError(
-            "SUPABASE_DB_URL must be a PostgreSQL connection URI."
-        )
+        raise DatabaseConfigurationError("SUPABASE_DB_URL must be a PostgreSQL connection URI.")
     return connection_string
 
 
@@ -154,9 +153,7 @@ def _release(conn, backend: str) -> None:
 def get_connection(timeout: int | None = None, *, backend: str | None = None):
     backend = backend or database_backend()
     timeout_variable = "SUPABASE_DB_TIMEOUT" if backend == "supabase" else "MSSQL_TIMEOUT"
-    connection_timeout = (
-        timeout if timeout is not None else int(os.getenv(timeout_variable, "30"))
-    )
+    connection_timeout = timeout if timeout is not None else int(os.getenv(timeout_variable, "30"))
     if connection_timeout <= 0:
         raise ValueError("Connection timeout must be a positive integer")
 
@@ -178,16 +175,12 @@ def get_connection(timeout: int | None = None, *, backend: str | None = None):
     server = os.getenv("MSSQL_SERVER")
     database = os.getenv("MSSQL_DATABASE")
     if not server or not database:
-        raise DatabaseConfigurationError(
-            "MSSQL_SERVER and MSSQL_DATABASE must be configured"
-        )
+        raise DatabaseConfigurationError("MSSQL_SERVER and MSSQL_DATABASE must be configured")
 
     driver = os.getenv("MSSQL_DRIVER", "ODBC Driver 18 for SQL Server")
     trusted_connection = _env_bool("MSSQL_TRUSTED_CONNECTION", True)
     encrypt = _env_bool("MSSQL_ENCRYPT", True)
-    trust_server_certificate = _env_bool(
-        "MSSQL_TRUST_SERVER_CERTIFICATE", False
-    )
+    trust_server_certificate = _env_bool("MSSQL_TRUST_SERVER_CERTIFICATE", False)
     parts = [
         f"DRIVER={_odbc_value(driver)}",
         f"SERVER={_odbc_value(server)}",
@@ -246,9 +239,7 @@ def _replace_question_marks(sql: str) -> str:
 
 @lru_cache(maxsize=512)
 def translate_sql_for_supabase(sql: str) -> str:
-    recursive_month_series = (
-        "month_series as" in sql.lower() and "from month_series" in sql.lower()
-    )
+    recursive_month_series = "month_series as" in sql.lower() and "from month_series" in sql.lower()
     statement = _DATEADD.sub(
         lambda match: (
             f"({match.group('base')} + ({match.group('amount')}) "
@@ -320,10 +311,7 @@ class _Cursor:
 def _rows(cursor) -> list[dict]:
     if cursor.description is None:
         return []
-    cols = [
-        column.name if hasattr(column, "name") else column[0]
-        for column in cursor.description
-    ]
+    cols = [column.name if hasattr(column, "name") else column[0] for column in cursor.description]
     return [dict(zip(cols, row)) for row in cursor.fetchall()]
 
 

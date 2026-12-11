@@ -33,8 +33,14 @@ def compliance_rows() -> tuple[list[dict], dict, dict]:
         ORDER BY s.sort_order, f.sort_order, l.code
         """,
         (
-            CONDITION, cond["start"], CONDITION, cond["start"],
-            INSPECTION, insp["start"], INSPECTION, insp["start"],
+            CONDITION,
+            cond["start"],
+            CONDITION,
+            cond["start"],
+            INSPECTION,
+            insp["start"],
+            INSPECTION,
+            insp["start"],
         ),
     )
     return rows, cond, insp

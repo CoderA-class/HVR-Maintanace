@@ -1,4 +1,17 @@
-from flask import Blueprint, abort, current_app, jsonify, render_template, session
+import hashlib
+import re
+from pathlib import Path
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    jsonify,
+    render_template,
+    send_from_directory,
+    session,
+    url_for,
+)
 
 from app.db import DB_ERROR_TYPES
 from app.routes.auth import login_required
@@ -9,15 +22,50 @@ from app.services.dashboard_service import (
 )
 
 dashboard = Blueprint("dashboard", __name__)
+FLOORPLAN_KEY = re.compile(r"[A-Za-z0-9_-]{1,60}\Z")
+
+
+def _floorplan_path(svg_key: str) -> Path | None:
+    if not FLOORPLAN_KEY.fullmatch(svg_key):
+        return None
+    filename = f"{svg_key}.svg"
+    for directory in (
+        Path(current_app.instance_path) / "floorplans",
+        Path(current_app.static_folder) / "floorplans",
+    ):
+        candidate = directory / filename
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 @dashboard.route("/dashboard")
 @login_required
 def index():
+    dashboard_data = get_dashboard_data(is_admin=session.get("role") == "ADMIN")
+    floorplan_urls = {}
+    for floor in dashboard_data["floors"]:
+        svg_key = floor["svg_key"]
+        path = _floorplan_path(svg_key)
+        if path is not None:
+            version = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            floorplan_urls[svg_key] = url_for("dashboard.floorplan", svg_key=svg_key, v=version)
     return render_template(
         "dashboard.html",
-        **get_dashboard_data(is_admin=session.get("role") == "ADMIN"),
+        floorplan_urls=floorplan_urls,
+        **dashboard_data,
     )
+
+
+@dashboard.route("/floorplans/<svg_key>.svg")
+@login_required
+def floorplan(svg_key: str):
+    path = _floorplan_path(svg_key)
+    if path is None:
+        abort(404)
+    response = send_from_directory(path.parent, path.name, mimetype="image/svg+xml")
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 
 @dashboard.route("/api/room-status")
@@ -40,4 +88,7 @@ def room_detail(room: str):
         return jsonify(error="database unavailable"), 503
     if detail is None:
         abort(404)
+    if session.get("role") != "ADMIN":
+        detail.pop("occupant", None)
+        detail.pop("tickets", None)
     return jsonify(detail)

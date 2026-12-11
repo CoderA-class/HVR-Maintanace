@@ -5,6 +5,7 @@ Inspections happen four times a year (Q1..Q4).
 A room is "done" for a period when a SUBMITTED check of that type exists
 with submitted_at inside the period.
 """
+
 from datetime import date, datetime, timedelta, timezone
 
 CONDITION = "CONDITION"

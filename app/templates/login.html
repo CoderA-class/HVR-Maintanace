@@ -3,64 +3,56 @@
 {% block title %}Sign in | HVR Maintenance{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css', v=7) }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css', v=8) }}">
-<script src="{{ url_for('static', filename='JS/app.js', v=16) }}" defer></script>
+<link rel="stylesheet" href="{{ static_asset('css/design-system.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/login-simple.css') }}">
+<script src="{{ static_asset('JS/app.js') }}" defer></script>
 {% endblock %}
 
 {% block content %}
-<div class="login-wrap">
-    <div class="login-frame">
-        <section class="login-brand-panel" aria-label="HVR Maintenance">
-            <div class="login-brand-top">
-                <img src="{{ url_for('static', filename='logo.svg', v=1) }}" alt="HVR Maintenance">
-                <span class="login-system-tag">Facilities<br>Operations</span>
-            </div>
-            <div class="login-brand-copy">
-                <p class="login-kicker">HVR · Maintenance</p>
-                <h1>Every space.<br>Ready for learning.</h1>
-                <p class="login-mobile-welcome">Welcome to HVR Maintenance. Sign in to continue.</p>
-                <p>A clear view of rooms, checks, and the work that keeps your school running.</p>
-            </div>
-            <div class="login-panel-index"><span>01 / ACCESS</span><span>ROOMS · CHECKS · CARE</span></div>
-        </section>
+<div class="login-page">
+    <section class="login-card" aria-labelledby="login-title">
+        <img class="login-logo" src="{{ static_asset('logo.svg') }}" alt="HVR Maintenance">
+        <div class="login-form-head">
+            <h1 id="login-title">Sign in</h1>
+            <p class="login-sub">Use your staff account to continue.</p>
+        </div>
 
-        <form class="login-card" method="post" action="{{ url_for('auth.login') }}">
-            <div class="login-form-head">
-                <span class="login-form-kicker">Secure staff sign-in</span>
-                <h2>Welcome back</h2>
-                <p class="login-sub">Sign in to open your dashboard and room tools.</p>
+        {% set login_flashes = get_flashed_messages(with_categories=true) %}
+        {% if login_flashes %}
+        <div class="login-messages" id="toast-stack" aria-live="assertive">
+            {% for category, message in login_flashes %}
+            <div class="toast toast-{{ 'success' if category == 'ok' else 'error' if category == 'bad' else category }} login-message {{ category }}" role="{{ 'alert' if category in ['bad', 'error'] else 'status' }}" data-toast{% if category in ['bad', 'error'] %} data-persistent="true"{% endif %}>
+                <span>{{ message }}</span>
+                <button type="button" class="toast-dismiss" aria-label="Dismiss notification">&times;</button>
             </div>
+            {% endfor %}
+        </div>
+        {% endif %}
 
-            {% if error %}
-            <p id="login-error" class="login-error" role="alert">{{ error }}</p>
-            {% endif %}
-
+        <form class="login-form" method="post" action="{{ url_for('auth.login') }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ next_url }}">
 
             <div class="field">
                 <label for="username">Username</label>
                 <input id="username" name="username" type="text" autocomplete="username"
-                       inputmode="text" enterkeyhint="next" autocapitalize="none" spellcheck="false" required autofocus{% if error %} aria-describedby="login-error"{% endif %}>
+                       inputmode="text" enterkeyhint="next" autocapitalize="none" spellcheck="false" required autofocus{% if login_flashes %} aria-describedby="login-messages"{% endif %}>
             </div>
 
             <div class="field">
                 <label for="password">Password</label>
                 <div class="password-field">
-                    <input id="password" name="password" type="password" inputmode="text" enterkeyhint="go" autocomplete="current-password" required{% if error %} aria-describedby="login-error caps-lock-warning"{% else %} aria-describedby="caps-lock-warning"{% endif %}>
-                    <button type="button" class="btn small password-toggle" data-password-toggle="password"
+                    <input id="password" name="password" type="password" enterkeyhint="go" autocomplete="current-password" required aria-describedby="caps-lock-warning{% if login_flashes %} login-messages{% endif %}">
+                    <button type="button" class="password-toggle" data-password-toggle="password"
                             aria-label="Show password" title="Show password" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span data-password-toggle-label>Show</span></button>
                 </div>
                 <p id="caps-lock-warning" class="caps-lock-warning" role="status" hidden>Caps Lock is on.</p>
             </div>
 
             <button type="submit" class="login-btn">Sign in</button>
-            <p class="login-reset-note">Need a password reset? Contact an administrator.</p>
+            <p class="login-reset-note">Need help signing in? Contact an administrator.</p>
         </form>
-    </div>
-    <footer class="login-footer"><span>HVR Maintenance · v{{ config.APP_VERSION }}</span><span>Support: contact your school administrator</span></footer>
-    <p class="login-offline-note">Offline sign-in requires a previously authenticated session.</p>
-    <p class="login-install-note">On mobile, use your browser menu to add HVR Maintenance to your home screen.</p>
+    </section>
+    <footer class="login-footer">HVR Maintenance · v{{ config.APP_VERSION }}</footer>
 </div>
 {% endblock %}

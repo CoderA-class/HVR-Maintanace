@@ -1,5 +1,8 @@
+import json
+import logging
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app.db import (
@@ -10,6 +13,73 @@ from app.db import (
 
 
 class SupabaseDatabaseTests(unittest.TestCase):
+    def test_structured_logs_redact_configured_secrets(self):
+        from app import StructuredLogFormatter
+
+        secret = "unit-test-database-password-never-log-this"
+        with patch.dict(os.environ, {"SUPABASE_DB_URL": secret}):
+            record = logging.LogRecord(
+                "app", logging.ERROR, __file__, 1, f"Database failure: {secret}", (), None
+            )
+            formatted = StructuredLogFormatter().format(record)
+
+        self.assertNotIn(secret, formatted)
+        self.assertIn("[REDACTED]", json.loads(formatted)["message"])
+
+    def test_production_requires_secure_session_cookie(self):
+        from app import create_app
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "APP_ENV": "production",
+                    "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
+                    "DATABASE_BACKEND": "supabase",
+                    "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+                    "SESSION_COOKIE_SECURE": "false",
+                    "APP_BASE_URL": "https://maintenance.example",
+                },
+            ),
+            self.assertRaisesRegex(RuntimeError, "SESSION_COOKIE_SECURE"),
+        ):
+            create_app()
+
+    def test_production_requires_https_base_url(self):
+        from app import create_app
+
+        base_env = {
+            "APP_ENV": "production",
+            "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
+            "DATABASE_BACKEND": "supabase",
+            "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+            "SESSION_COOKIE_SECURE": "true",
+        }
+        for base_url in ("", "http://maintenance.example", "https://"):
+            with (
+                self.subTest(base_url=base_url),
+                patch.dict(os.environ, {**base_env, "APP_BASE_URL": base_url}),
+                self.assertRaisesRegex(RuntimeError, "APP_BASE_URL"),
+            ):
+                create_app()
+
+    def test_production_accepts_secure_cookie_and_https_base_url(self):
+        from app import create_app
+
+        with patch.dict(
+            os.environ,
+            {
+                "APP_ENV": "production",
+                "FLASK_SECRET_KEY": "a-very-strong-test-secret-key-for-unit-tests",
+                "DATABASE_BACKEND": "supabase",
+                "SUPABASE_DB_URL": "postgresql://user:pw@pooler.example:6543/postgres",
+                "SESSION_COOKIE_SECURE": "true",
+                "APP_BASE_URL": "https://maintenance.example",
+            },
+        ):
+            flask_app = create_app()
+        self.assertTrue(flask_app.config["SESSION_COOKIE_SECURE"])
+
     def test_select_top_and_placeholders_are_translated(self):
         translated = translate_sql_for_supabase(
             "SELECT TOP 10 name FROM dbo.users WHERE username = '?' AND user_id = ?"
@@ -53,17 +123,32 @@ class SupabaseDatabaseTests(unittest.TestCase):
         translated = translate_sql_for_supabase(
             """
             UPDATE dbo.users
-            SET failed_attempts = CASE WHEN failed_attempts + 1 >= ? THEN 0 ELSE failed_attempts + 1 END,
-                locked_until = CASE WHEN failed_attempts + 1 >= ?
-                                    THEN DATEADD(MINUTE, ?, SYSUTCDATETIME())
-                                    ELSE locked_until END
+            SET failed_attempts = CASE WHEN failed_attempts < 1000 THEN failed_attempts + 1 ELSE 1000 END,
+                locked_until = NULL
             WHERE user_id = ?
             """
         )
 
-        self.assertEqual(translated.count("%s"), 4)
-        self.assertIn("INTERVAL '1 MINUTE'", translated.upper())
-        self.assertNotIn("SYSUTCDATETIME", translated.upper())
+        self.assertEqual(translated.count("%s"), 1)
+        self.assertIn("locked_until = NULL", translated)
+
+    def test_dual_backend_migrations_rank_latest_condition_and_align_image_provider(self):
+        project = Path(__file__).parents[1]
+        supabase = (
+            project / "supabase" / "migrations" / "20261211104600_production_readiness.sql"
+        ).read_text(encoding="utf-8")
+        sql_server = (project / "scripts" / "migrate_production_readiness.py").read_text(
+            encoding="utf-8"
+        )
+        workflows = (project / "scripts" / "migrate_room_workflows.py").read_text(encoding="utf-8")
+
+        for migration in (supabase, sql_server):
+            self.assertIn("ROW_NUMBER() OVER", migration)
+            self.assertIn("ORDER BY submitted_at DESC, check_id DESC", migration)
+            self.assertIn("storage_provider = 'local'", migration)
+        self.assertIn("occupant_name nvarchar(500)", workflows)
+        self.assertIn("ADD COLUMN IF NOT EXISTS session_version", supabase)
+        self.assertIn("COL_LENGTH('dbo.users', 'session_version')", sql_server)
 
     def test_supabase_backend_requires_a_connection_uri(self):
         with patch.dict(
@@ -76,23 +161,29 @@ class SupabaseDatabaseTests(unittest.TestCase):
     def test_missing_pyodbc_raises_clear_configuration_error_for_mssql(self):
         import app.db as db_module
 
-        with patch.object(db_module, "pyodbc", None), patch.dict(
-            os.environ,
-            {"DATABASE_BACKEND": "mssql"},
+        with (
+            patch.object(db_module, "pyodbc", None),
+            patch.dict(
+                os.environ,
+                {"DATABASE_BACKEND": "mssql"},
+            ),
         ):
             with self.assertRaises(DatabaseConfigurationError):
                 db_module.get_connection()
 
     def test_supabase_backend_uses_ssl_connection_uri(self):
         uri = "postgresql://user:password@pooler.example:6543/postgres"
-        with patch.dict(
-            os.environ,
-            {
-                "DATABASE_BACKEND": "supabase",
-                "SUPABASE_DB_URL": uri,
-                "SUPABASE_DB_TIMEOUT": "30",
-            },
-        ), patch("app.db.psycopg.connect") as connect:
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "DATABASE_BACKEND": "supabase",
+                    "SUPABASE_DB_URL": uri,
+                    "SUPABASE_DB_TIMEOUT": "30",
+                },
+            ),
+            patch("app.db.psycopg.connect") as connect,
+        ):
             get_connection()
 
         connect.assert_called_once_with(
@@ -120,8 +211,11 @@ class SupabaseDatabaseTests(unittest.TestCase):
             self.assertTrue(flask_app.config["SESSION_COOKIE_HTTPONLY"])
             self.assertEqual(flask_app.config["SESSION_COOKIE_SAMESITE"], "Lax")
             client = flask_app.test_client()
+            live = client.get("/livez")
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.get_json(), {"status": "ok"})
             with patch("app.query_one", return_value={"ok": 1}):
-                resp = client.get("/healthz")
+                resp = client.get("/readyz")
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
             self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")

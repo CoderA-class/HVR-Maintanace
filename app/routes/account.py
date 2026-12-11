@@ -79,15 +79,3 @@ def home():
         profile_error=profile_error,
         recent_checks=recent_checks,
     )
-
-
-@account.route("/profile", methods=["GET", "POST"])
-@login_required
-def profile():
-    return redirect(url_for("account.home"))
-
-
-@account.route("/logs")
-@login_required
-def logs():
-    return redirect(url_for("account.home"))

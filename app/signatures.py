@@ -9,9 +9,8 @@ MAX_SIGNATURE_BYTES = 100_000
 
 
 def signature_bytes(value: str) -> bytes | None:
-    if (
-        len(value) > MAX_SIGNATURE_BYTES * 4 // 3 + 32
-        or not value.startswith("data:image/png;base64,")
+    if len(value) > MAX_SIGNATURE_BYTES * 4 // 3 + 32 or not value.startswith(
+        "data:image/png;base64,"
     ):
         return None
     try:

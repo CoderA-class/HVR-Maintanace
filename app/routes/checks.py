@@ -71,6 +71,7 @@ def _discard_uploaded_images(images: list[dict]) -> None:
 
 # ---------------------------------------------------------------- data
 
+
 def _condition_data(location_id: int):
     items = query_all(
         "SELECT condition_item_id AS id, name FROM dbo.condition_items "
@@ -128,6 +129,7 @@ def _done_at(location_id: int, kind: str, start):
 
 # ---------------------------------------------------------------- forms
 
+
 @checks.route("/room/<code>/check", methods=["GET", "POST"])
 @login_required
 def check_form(code: str):
@@ -151,11 +153,13 @@ def check_form(code: str):
             if existing:
                 if str(existing["submitted_by"]) != str(session.get("user_id")):
                     abort(403)
-                return redirect(url_for(
-                    "checks.check_report",
-                    check_id=existing["check_id"],
-                    completed=draft_id or offline_id,
-                ))
+                return redirect(
+                    url_for(
+                        "checks.check_report",
+                        check_id=existing["check_id"],
+                        completed=draft_id or offline_id,
+                    )
+                )
 
     ctx = {
         "room": room,
@@ -241,8 +245,7 @@ def check_form(code: str):
 
     try:
         prepared_images = prepare_check_images(
-            request.files.getlist("check_images")
-            + request.files.getlist("check_images_camera")
+            request.files.getlist("check_images") + request.files.getlist("check_images_camera")
         )
     except CheckImageValidationError as exc:
         ctx["errors"] = str(exc)
@@ -359,24 +362,35 @@ def check_form(code: str):
                 (offline_id,),
             )
             if existing and str(existing["submitted_by"]) == str(session.get("user_id")):
-                return redirect(url_for(
-                    "checks.check_report",
-                    check_id=existing["check_id"],
-                    completed=draft_id or offline_id,
-                ))
+                return redirect(
+                    url_for(
+                        "checks.check_report",
+                        check_id=existing["check_id"],
+                        completed=draft_id or offline_id,
+                    )
+                )
         raise
     except Exception:
         _discard_uploaded_images(stored_images)
         raise
 
     audit("check_submitted", "check", f"{kind} room {room['code']} check_id {check_id}")
-    flash(f"{LABELS[kind]} saved for room {room['code']}."
-          + (f" {len(failed)} maintenance ticket(s) created." if kind == INSPECTION and failed else ""), "ok")
-    return redirect(url_for(
-        "checks.check_report",
-        check_id=check_id,
-        **({"completed": draft_id} if draft_id else {}),
-    ))
+    flash(
+        f"{LABELS[kind]} saved for room {room['code']}."
+        + (
+            f" {len(failed)} maintenance ticket(s) created."
+            if kind == INSPECTION and failed
+            else ""
+        ),
+        "ok",
+    )
+    return redirect(
+        url_for(
+            "checks.check_report",
+            check_id=check_id,
+            **({"completed": draft_id} if draft_id else {}),
+        )
+    )
 
 
 @checks.route("/checks/<int:check_id>/images/<int:image_id>")
@@ -393,8 +407,7 @@ def check_image(check_id: int, image_id: int):
         (check_id, image_id),
     )
     if image is None or (
-        session.get("role") != "ADMIN"
-        and str(image["submitted_by"]) != str(session.get("user_id"))
+        session.get("role") != "ADMIN" and str(image["submitted_by"]) != str(session.get("user_id"))
     ):
         abort(404)
 
@@ -418,8 +431,7 @@ def check_image(check_id: int, image_id: int):
 def check_report(check_id: int):
     check, answers, inventory, label, images = _load_check_report(check_id)
     if check is None or (
-        session.get("role") != "ADMIN"
-        and check["submitted_by"] != session.get("user_id")
+        session.get("role") != "ADMIN" and check["submitted_by"] != session.get("user_id")
     ):
         abort(404)
     return render_template(
@@ -497,11 +509,13 @@ def _load_check_report(check_id: int):
     )
     check["inspector_signature_data"] = (
         base64.b64encode(check["inspector_signature"]).decode("ascii")
-        if check["inspector_signature"] else None
+        if check["inspector_signature"]
+        else None
     )
     check["witness_signature_data"] = (
         base64.b64encode(check["witness_signature"]).decode("ascii")
-        if check["witness_signature"] else None
+        if check["witness_signature"]
+        else None
     )
     return (
         check,
@@ -524,7 +538,7 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table
 
     output = io.BytesIO()
     document = SimpleDocTemplate(
@@ -538,21 +552,45 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
         author="HVR Maintenance",
     )
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(
-        name="ReportTitle", parent=styles["Title"], alignment=TA_CENTER,
-        textColor=colors.HexColor("#183153"), fontSize=18, leading=22, spaceAfter=4,
-    ))
-    styles.add(ParagraphStyle(
-        name="ReportMeta", parent=styles["BodyText"], fontSize=9, leading=13,
-        textColor=colors.HexColor("#334155"),
-    ))
-    styles.add(ParagraphStyle(
-        name="ReportCell", parent=styles["BodyText"], fontSize=8, leading=10,
-    ))
-    styles.add(ParagraphStyle(
-        name="ReportHeading", parent=styles["Heading2"], fontSize=12,
-        leading=15, textColor=colors.HexColor("#183153"), spaceBefore=12, spaceAfter=6,
-    ))
+    styles.add(
+        ParagraphStyle(
+            name="ReportTitle",
+            parent=styles["Title"],
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#183153"),
+            fontSize=18,
+            leading=22,
+            spaceAfter=4,
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="ReportMeta",
+            parent=styles["BodyText"],
+            fontSize=9,
+            leading=13,
+            textColor=colors.HexColor("#334155"),
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="ReportCell",
+            parent=styles["BodyText"],
+            fontSize=8,
+            leading=10,
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="ReportHeading",
+            parent=styles["Heading2"],
+            fontSize=12,
+            leading=15,
+            textColor=colors.HexColor("#183153"),
+            spaceBefore=12,
+            spaceAfter=6,
+        )
+    )
 
     def cell(value):
         return Paragraph(_pdf_text(value), styles["ReportCell"])
@@ -564,24 +602,42 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
     ]
     submitted = check["submitted_at"].strftime("%Y-%m-%d %H:%M UTC")
     metadata = [
-        [cell("Room"), cell(check["room_name"] or f"Room {check['room_code']}"),
-         cell("Room code"), cell(check["room_code"])],
-        [cell("Section / floor"), cell(f"{check['section_name']} / {check['level_name']}"),
-         cell("Submitted"), cell(submitted)],
-        [cell("Staff" if check["check_type"] == INSPECTION else "Inspector"),
-         cell(check["inspector_name"]),
-         cell("Account"), cell(check["submitted_by_name"])],
+        [
+            cell("Room"),
+            cell(check["room_name"] or f"Room {check['room_code']}"),
+            cell("Room code"),
+            cell(check["room_code"]),
+        ],
+        [
+            cell("Section / floor"),
+            cell(f"{check['section_name']} / {check['level_name']}"),
+            cell("Submitted"),
+            cell(submitted),
+        ],
+        [
+            cell("Staff" if check["check_type"] == INSPECTION else "Inspector"),
+            cell(check["inspector_name"]),
+            cell("Account"),
+            cell(check["submitted_by_name"]),
+        ],
     ]
     if check["witness_name"]:
         signer_label = "Student" if check["check_type"] == INSPECTION else "Second signatory"
         metadata.append([cell(signer_label), cell(check["witness_name"]), "", ""])
-    story.extend([
-        Table(metadata, colWidths=[25 * mm, 60 * mm, 25 * mm, 64 * mm]),
-        Paragraph("Inspection results" if check["check_type"] == INSPECTION else "Condition results", styles["ReportHeading"]),
-    ])
-    headers = (["Category", "Item", "Result", "Comment"]
-               if check["check_type"] == INSPECTION
-               else ["Item", "Result", "Comment"])
+    story.extend(
+        [
+            Table(metadata, colWidths=[25 * mm, 60 * mm, 25 * mm, 64 * mm]),
+            Paragraph(
+                "Inspection results" if check["check_type"] == INSPECTION else "Condition results",
+                styles["ReportHeading"],
+            ),
+        ]
+    )
+    headers = (
+        ["Category", "Item", "Result", "Comment"]
+        if check["check_type"] == INSPECTION
+        else ["Item", "Result", "Comment"]
+    )
     result_rows = [[cell(header) for header in headers]]
     for answer in answers:
         row = []
@@ -591,29 +647,42 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
         result_rows.append(row)
     if len(result_rows) == 1:
         result_rows.append([cell("No results recorded.")] + [cell("") for _ in headers[1:]])
-    result_widths = ([31 * mm, 52 * mm, 31 * mm, 60 * mm]
-                     if check["check_type"] == INSPECTION
-                     else [65 * mm, 39 * mm, 70 * mm])
+    result_widths = (
+        [31 * mm, 52 * mm, 31 * mm, 60 * mm]
+        if check["check_type"] == INSPECTION
+        else [65 * mm, 39 * mm, 70 * mm]
+    )
     story.append(Table(result_rows, colWidths=result_widths, repeatRows=1))
     story.append(Paragraph("Room inventory", styles["ReportHeading"]))
-    inventory_rows = [[cell(text) for text in ("Item", "Description", "Expected", "Counted", "Comment")]]
+    inventory_rows = [
+        [cell(text) for text in ("Item", "Description", "Expected", "Counted", "Comment")]
+    ]
     for item in inventory:
-        inventory_rows.append([
-            cell(item["item"]), cell(item["description"]), cell(item["expected"]),
-            cell(item["actual"]), cell(item["note"]),
-        ])
+        inventory_rows.append(
+            [
+                cell(item["item"]),
+                cell(item["description"]),
+                cell(item["expected"]),
+                cell(item["actual"]),
+                cell(item["note"]),
+            ]
+        )
     if len(inventory_rows) == 1:
         inventory_rows.append([cell("No assigned inventory.")] + [cell("") for _ in range(4)])
-    story.append(Table(
-        inventory_rows,
-        colWidths=[31 * mm, 47 * mm, 22 * mm, 22 * mm, 52 * mm],
-        repeatRows=1,
-    ))
+    story.append(
+        Table(
+            inventory_rows,
+            colWidths=[31 * mm, 47 * mm, 22 * mm, 22 * mm, 52 * mm],
+            repeatRows=1,
+        )
+    )
     if check["notes"]:
-        story.extend([
-            Paragraph("Additional notes", styles["ReportHeading"]),
-            Paragraph(_pdf_text(check["notes"]), styles["ReportMeta"]),
-        ])
+        story.extend(
+            [
+                Paragraph("Additional notes", styles["ReportHeading"]),
+                Paragraph(_pdf_text(check["notes"]), styles["ReportMeta"]),
+            ]
+        )
 
     signature_cells = []
     witness_label = "Student" if check["check_type"] == INSPECTION else "Second signatory"
@@ -629,7 +698,9 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
             continue
         signature = Paragraph(f"<b>{_pdf_text(title)}: {_pdf_text(name)}</b>", styles["ReportCell"])
         if image_data:
-            signature_image = Image(io.BytesIO(image_data), width=70 * mm, height=22 * mm, kind="proportional")
+            signature_image = Image(
+                io.BytesIO(image_data), width=70 * mm, height=22 * mm, kind="proportional"
+            )
             signature_cells.append([signature, signature_image])
         else:
             signature_cells.append([signature, ""])
@@ -646,8 +717,7 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
 def download_check_report(check_id: int):
     check, answers, inventory, label, _images = _load_check_report(check_id)
     if check is None or (
-        session.get("role") != "ADMIN"
-        and check["submitted_by"] != session.get("user_id")
+        session.get("role") != "ADMIN" and check["submitted_by"] != session.get("user_id")
     ):
         abort(404)
     filename_room = re.sub(r"[^A-Za-z0-9_.-]", "_", check["room_code"])
@@ -677,11 +747,13 @@ def report_problem(code: str):
             if existing:
                 if str(existing["created_by"]) != str(session.get("user_id")):
                     abort(403)
-                return redirect(url_for(
-                    "dashboard.index",
-                    room=room["code"],
-                    completed=draft_id or offline_id,
-                ))
+                return redirect(
+                    url_for(
+                        "dashboard.index",
+                        room=room["code"],
+                        completed=draft_id or offline_id,
+                    )
+                )
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()[:1000] or None
         if not title:
@@ -712,23 +784,30 @@ def report_problem(code: str):
                         (offline_id,),
                     )
                     if existing and str(existing["created_by"]) == str(session.get("user_id")):
-                        return redirect(url_for(
-                            "dashboard.index",
-                            room=room["code"],
-                            completed=draft_id or offline_id,
-                        ))
+                        return redirect(
+                            url_for(
+                                "dashboard.index",
+                                room=room["code"],
+                                completed=draft_id or offline_id,
+                            )
+                        )
                 raise
             audit("ticket_created", "ticket", f"room {room['code']}: {title[:80]}")
             flash(f"Problem reported for room {room['code']}.", "ok")
-            return redirect(url_for(
-                "dashboard.index",
-                room=room["code"],
-                **({"completed": draft_id} if draft_id else {}),
-            ))
-    return render_template("report_form.html", room=room, error=error, form=request.form), (400 if error else 200)
+            return redirect(
+                url_for(
+                    "dashboard.index",
+                    room=room["code"],
+                    **({"completed": draft_id} if draft_id else {}),
+                )
+            )
+    return render_template("report_form.html", room=room, error=error, form=request.form), (
+        400 if error else 200
+    )
 
 
 # ---------------------------------------------------------------- schedule
+
 
 @checks.route("/schedule")
 @roles_required("ADMIN")

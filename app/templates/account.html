@@ -53,7 +53,7 @@
         <div class="section-heading">
             <div><h2>{{ 'Recent checks and inspections' if is_admin else 'My recent checks and inspections' }}</h2></div>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap table-scroll-mobile">
             <table class="table">
                 <thead><tr><th>Room</th><th>Type</th><th>Inspector</th>{% if is_admin %}<th>Account</th>{% endif %}<th>Completed (UTC)</th><th>Form</th></tr></thead>
                 <tbody>

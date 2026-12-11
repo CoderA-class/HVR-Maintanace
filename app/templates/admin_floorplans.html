@@ -34,7 +34,7 @@
         <article class="managed-room-card" data-room-category="{{ category }}">
             <div class="managed-room-main">
                 <span class="managed-room-icon" aria-hidden="true">
-                    <svg><use href="{% if category == 'kitchen' %}#i-tools{% elif category == 'bathroom' %}#i-bathroom{% else %}#i-home{% endif %}"/></svg>
+                    <svg><use href="{% if category == 'kitchen' %}#i-chef-hat{% elif category == 'bathroom' %}#i-bathroom{% else %}#i-bed{% endif %}"/></svg>
                 </span>
                 <div class="managed-room-title">
                     <h2>{{ room.name or ('Room ' ~ room.code) }}</h2>
@@ -64,7 +64,7 @@
         </article>
         {% else %}
         <div class="empty-state empty-state-grid room-empty" role="status">
-            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-home"/></svg></span>
+            <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-bed"/></svg></span>
             <div class="empty-state-copy"><strong>No active rooms yet</strong><p>Active rooms will appear here, grouped by room type.</p></div>
         </div>
         {% endfor %}
@@ -74,7 +74,7 @@
         <button type="button" class="btn small" id="room-expand-button" aria-controls="room-card-grid" aria-expanded="false">Show more rooms</button>
     </div>
     <div class="empty-state room-empty" id="room-category-empty" role="status" hidden>
-        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-home"/></svg></span>
+        <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-bed"/></svg></span>
         <div class="empty-state-copy"><strong>No rooms in this category</strong><p>Choose another room type to view its rooms.</p></div>
     </div>
 </div>

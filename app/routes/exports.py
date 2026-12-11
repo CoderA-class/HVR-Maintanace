@@ -23,10 +23,22 @@ RECORD_STATUSES = {"SUBMITTED", "OPEN", "IN_PROGRESS", "DONE"}
 # name -> (title, description, takes_date_range)
 DATASETS = {
     "rooms": ("Rooms", "Room details and assigned inventory for every active room.", False),
-    "compliance": ("Check schedule", "Which rooms have had their condition check and inspection this period.", False),
+    "compliance": (
+        "Check schedule",
+        "Which rooms have had their condition check and inspection this period.",
+        False,
+    ),
     "checks": ("Checks and inspections", "One row per submitted check or inspection.", True),
-    "check-details": ("Check details", "Every answer from every check: condition states, inventory counts, inspection results.", True),
-    "inventory": ("Inventory", "Expected vs. counted quantity per room (latest completed check).", False),
+    "check-details": (
+        "Check details",
+        "Every answer from every check: condition states, inventory counts, inspection results.",
+        True,
+    ),
+    "inventory": (
+        "Inventory",
+        "Expected vs. counted quantity per room (latest completed check).",
+        False,
+    ),
     "tickets": ("Maintenance tickets", "All tickets with status and dates.", True),
 }
 
@@ -42,7 +54,9 @@ def _parse_date(name: str):
 
 
 def _range(column: str):
-    """SQL fragment + params for the optional ?from=&to= filter."""
+    """SQL fragment + params for date filters; the SQL identifier is never user-controlled."""
+    if column not in {"c.submitted_at", "t.created_at"}:
+        raise ValueError("Unsupported date-range column")
     sql, params = "", []
     start, end = _parse_date("from"), _parse_date("to")
     if start:
@@ -90,14 +104,36 @@ def _room_export_data(room_code: str | None = None):
         (room_code,) if room_code is not None else (),
     )
     head = [
-        "Room", "Room name", "Assigned people", "Section", "Level", "Status",
-        "Last check", "Open tickets", "Room notes", "Inventory item",
-        "Item description", "Expected quantity", "Last counted quantity", "Difference",
+        "Room",
+        "Room name",
+        "Assigned people",
+        "Section",
+        "Level",
+        "Status",
+        "Last check",
+        "Open tickets",
+        "Room notes",
+        "Inventory item",
+        "Item description",
+        "Expected quantity",
+        "Last counted quantity",
+        "Difference",
     ]
     keys = [
-        "code", "name", "occupant_name", "section_name", "level_name", "status",
-        "last_check_at", "open_tickets", "notes", "item", "item_description",
-        "expected", "actual", "difference",
+        "code",
+        "name",
+        "occupant_name",
+        "section_name",
+        "level_name",
+        "status",
+        "last_check_at",
+        "open_tickets",
+        "notes",
+        "item",
+        "item_description",
+        "expected",
+        "actual",
+        "difference",
     ]
     return head, [[row[key] for key in keys] for row in rows]
 
@@ -109,8 +145,13 @@ def _data(name: str):
 
     elif name == "compliance":
         rows, cond, insp = compliance_rows()
-        head = ["Room", "Section", "Level",
-                f"Condition check {cond['label']}", f"Inspection {insp['label']}"]
+        head = [
+            "Room",
+            "Section",
+            "Level",
+            f"Condition check {cond['label']}",
+            f"Inspection {insp['label']}",
+        ]
         keys = ["code", "section_name", "level_name", "condition_done", "inspection_done"]
 
     elif name == "checks":
@@ -128,7 +169,15 @@ def _data(name: str):
             params,
         )
         head = ["Check ID", "Room", "Type", "Submitted at", "Inspector", "Submitted by", "Notes"]
-        keys = ["check_id", "room", "check_type", "submitted_at", "inspector_name", "submitted_by", "notes"]
+        keys = [
+            "check_id",
+            "room",
+            "check_type",
+            "submitted_at",
+            "inspector_name",
+            "submitted_by",
+            "notes",
+        ]
 
     elif name == "check-details":
         extra, params = _range("c.submitted_at")
@@ -164,8 +213,28 @@ def _data(name: str):
             ORDER BY submitted_at DESC, check_id DESC
         """
         rows = query_all(sql, params * 3)
-        head = ["Check ID", "Room", "Type", "Submitted at", "Category", "Item", "Result", "Quantity", "Note"]
-        keys = ["check_id", "room", "check_type", "submitted_at", "category", "item", "result", "quantity", "note"]
+        head = [
+            "Check ID",
+            "Room",
+            "Type",
+            "Submitted at",
+            "Category",
+            "Item",
+            "Result",
+            "Quantity",
+            "Note",
+        ]
+        keys = [
+            "check_id",
+            "room",
+            "check_type",
+            "submitted_at",
+            "category",
+            "item",
+            "result",
+            "quantity",
+            "note",
+        ]
 
     elif name == "inventory":
         rows = query_all(
@@ -210,8 +279,26 @@ def _data(name: str):
             """,
             params,
         )
-        head = ["Ticket", "Room", "Title", "Description", "Status", "Created", "Resolved", "Reported by"]
-        keys = ["ticket_id", "room", "title", "description", "status", "created_at", "resolved_at", "reported_by"]
+        head = [
+            "Ticket",
+            "Room",
+            "Title",
+            "Description",
+            "Status",
+            "Created",
+            "Resolved",
+            "Reported by",
+        ]
+        keys = [
+            "ticket_id",
+            "room",
+            "title",
+            "description",
+            "status",
+            "created_at",
+            "resolved_at",
+            "reported_by",
+        ]
     else:
         abort(404)
 
@@ -220,8 +307,10 @@ def _data(name: str):
 
 def _cell(v):
     """Excel treats cells starting with = + - @ (or tab/CR) as formulas, so neutralise text that does."""
-    if isinstance(v, str) and v.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r") or (
-        isinstance(v, str) and v[:1] in ("\t", "\r")
+    if (
+        isinstance(v, str)
+        and v.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r")
+        or (isinstance(v, str) and v[:1] in ("\t", "\r"))
     ):
         return "'" + v
     return v
@@ -233,7 +322,7 @@ def _csv_bytes(head, rows) -> bytes:
     w.writerow(head)
     for r in rows:
         w.writerow(["" if v is None else _cell(v) for v in r])
-    return out.getvalue().encode("utf-8-sig")   # BOM so Excel reads accents correctly
+    return out.getvalue().encode("utf-8-sig")  # BOM so Excel reads accents correctly
 
 
 def _xlsx_bytes(head, rows, title: str) -> bytes:
@@ -241,7 +330,10 @@ def _xlsx_bytes(head, rows, title: str) -> bytes:
         from openpyxl import Workbook
         from openpyxl.styles import Font
     except ImportError:
-        abort(503, description="Excel export is not installed. Run: pip install openpyxl (or use CSV).")
+        abort(
+            503,
+            description="Excel export is not installed. Run: pip install openpyxl (or use CSV).",
+        )
     wb = Workbook()
     ws = wb.active
     ws.title = title[:31]
@@ -252,7 +344,9 @@ def _xlsx_bytes(head, rows, title: str) -> bytes:
         ws.append([_cell(v) for v in r])
     ws.freeze_panes = "A2"
     for i, h in enumerate(head, start=1):
-        longest = max([len(str(h))] + [len(str(r[i - 1])) for r in rows[:200] if r[i - 1] is not None])
+        longest = max(
+            [len(str(h))] + [len(str(r[i - 1])) for r in rows[:200] if r[i - 1] is not None]
+        )
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(longest + 2, 50)
     buf = io.BytesIO()
     wb.save(buf)
@@ -281,21 +375,44 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
         author="HVR Maintenance",
     )
     styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(
-        name="RoomExportTitle", parent=styles["Title"],
-        textColor=colors.HexColor("#183153"), fontSize=18, leading=22, spaceAfter=4,
-    ))
-    styles.add(ParagraphStyle(
-        name="RoomExportHeading", parent=styles["Heading2"],
-        textColor=colors.HexColor("#183153"), fontSize=12, leading=15, spaceBefore=10, spaceAfter=5,
-    ))
-    styles.add(ParagraphStyle(
-        name="RoomExportCell", parent=styles["BodyText"], fontSize=8, leading=10,
-    ))
-    styles.add(ParagraphStyle(
-        name="RoomExportLabel", parent=styles["BodyText"], fontSize=8, leading=10,
-        textColor=colors.HexColor("#475569"),
-    ))
+    styles.add(
+        ParagraphStyle(
+            name="RoomExportTitle",
+            parent=styles["Title"],
+            textColor=colors.HexColor("#183153"),
+            fontSize=18,
+            leading=22,
+            spaceAfter=4,
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="RoomExportHeading",
+            parent=styles["Heading2"],
+            textColor=colors.HexColor("#183153"),
+            fontSize=12,
+            leading=15,
+            spaceBefore=10,
+            spaceAfter=5,
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="RoomExportCell",
+            parent=styles["BodyText"],
+            fontSize=8,
+            leading=10,
+        )
+    )
+    styles.add(
+        ParagraphStyle(
+            name="RoomExportLabel",
+            parent=styles["BodyText"],
+            fontSize=8,
+            leading=10,
+            textColor=colors.HexColor("#475569"),
+        )
+    )
 
     def cell(value, style="RoomExportCell"):
         text = str(value if value is not None else "-")
@@ -304,9 +421,15 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
         return Paragraph(escape(text).replace("\n", "<br/>").replace("\t", " "), styles[style])
 
     room_fields = [
-        ("Room code", 0), ("Room name", 1), ("Assigned people", 2),
-        ("Section", 3), ("Level", 4), ("Status", 5), ("Last check", 6),
-        ("Open tickets", 7), ("Room notes", 8),
+        ("Room code", 0),
+        ("Room name", 1),
+        ("Assigned people", 2),
+        ("Section", 3),
+        ("Level", 4),
+        ("Status", 5),
+        ("Last check", 6),
+        ("Open tickets", 7),
+        ("Room notes", 8),
     ]
     grouped = {}
     for row in rows:
@@ -315,7 +438,9 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
     story = [
         Paragraph("HVR Maintenance", styles["RoomExportTitle"]),
         cell(title),
-        Paragraph(f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["RoomExportLabel"]),
+        Paragraph(
+            f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["RoomExportLabel"]
+        ),
         Spacer(1, 8),
     ]
     for room_rows in grouped.values():
@@ -323,37 +448,62 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
         room_name = room[1] or f"Room {room[0]}"
         story.append(cell(f"{room_name} - {room[0]}", "RoomExportHeading"))
         details = [
-            [cell(label, "RoomExportLabel"), cell(room[index])]
-            for label, index in room_fields
+            [cell(label, "RoomExportLabel"), cell(room[index])] for label, index in room_fields
         ]
-        story.append(Table(details, colWidths=[42 * mm, 136 * mm], style=TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ])))
+        story.append(
+            Table(
+                details,
+                colWidths=[42 * mm, 136 * mm],
+                style=TableStyle(
+                    [
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+                        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ]
+                ),
+            )
+        )
         story.append(Paragraph("Inventory", styles["RoomExportHeading"]))
-        inventory = [[cell(value) for value in (
-            "Item", "Description", "Expected quantity", "Last counted", "Difference",
-        )]]
+        inventory = [
+            [
+                cell(value)
+                for value in (
+                    "Item",
+                    "Description",
+                    "Expected quantity",
+                    "Last counted",
+                    "Difference",
+                )
+            ]
+        ]
         assigned_items = [row for row in room_rows if row[9] is not None]
         if assigned_items:
             for row in assigned_items:
                 inventory.append([cell(row[index]) for index in range(9, 14)])
         else:
             inventory.append([cell("No inventory assigned")] + [cell("") for _ in range(4)])
-        story.append(Table(inventory, colWidths=[34 * mm, 58 * mm, 30 * mm, 29 * mm, 27 * mm], repeatRows=1, style=TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ])))
+        story.append(
+            Table(
+                inventory,
+                colWidths=[34 * mm, 58 * mm, 30 * mm, 29 * mm, 27 * mm],
+                repeatRows=1,
+                style=TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+                        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ]
+                ),
+            )
+        )
         story.append(Spacer(1, 8))
 
     document.build(story)
@@ -402,20 +552,22 @@ def _report_records():
             FROM dbo.checks c
             JOIN dbo.locations l ON l.location_id = c.location_id
             LEFT JOIN dbo.users u ON u.user_id = c.submitted_by
-            WHERE {' AND '.join(conditions)}
+            WHERE {" AND ".join(conditions)}
             ORDER BY c.submitted_at DESC, c.check_id DESC
             """,
             tuple(params),
         )
         for row in rows:
-            records.append({
-                **row,
-                "record_type": row["check_type"],
-                "person": row["inspector_name"],
-                "summary": row["notes"],
-                "status": "Submitted",
-                "record_id": row["check_id"],
-            })
+            records.append(
+                {
+                    **row,
+                    "record_type": row["check_type"],
+                    "person": row["inspector_name"],
+                    "summary": row["notes"],
+                    "status": "Submitted",
+                    "record_id": row["check_id"],
+                }
+            )
 
     if record_type in {"all", "TICKET"} and status in {"", "OPEN", "IN_PROGRESS", "DONE"}:
         conditions = ["1 = 1"]
@@ -441,19 +593,22 @@ def _report_records():
             FROM dbo.tickets t
             JOIN dbo.locations l ON l.location_id = t.location_id
             LEFT JOIN dbo.users u ON u.user_id = t.created_by
-            WHERE {' AND '.join(conditions)}
+            WHERE {" AND ".join(conditions)}
             ORDER BY t.created_at DESC, t.ticket_id DESC
             """,
             tuple(params),
         )
         for row in rows:
-            records.append({
-                **row,
-                "record_type": "TICKET",
-                "person": row["submitted_by"],
-                "summary": row["title"] + (f": {row['description']}" if row["description"] else ""),
-                "record_id": row["ticket_id"],
-            })
+            records.append(
+                {
+                    **row,
+                    "record_type": "TICKET",
+                    "person": row["submitted_by"],
+                    "summary": row["title"]
+                    + (f": {row['description']}" if row["description"] else ""),
+                    "record_id": row["ticket_id"],
+                }
+            )
 
     records.sort(key=lambda row: row["submitted_at"], reverse=True)
     return records, record_type, room_code, status, start, end
@@ -463,9 +618,7 @@ def _report_records():
 @roles_required("ADMIN")
 def index():
     records, record_type, room_code, status, start, end = _report_records()
-    rooms = query_all(
-        "SELECT code, name FROM dbo.locations WHERE is_active = 1 ORDER BY code"
-    )
+    rooms = query_all("SELECT code, name FROM dbo.locations WHERE is_active = 1 ORDER BY code")
     return render_template(
         "reports.html",
         records=records,
@@ -485,7 +638,16 @@ def download_records(fmt: str):
     if fmt not in {"csv", "xlsx"}:
         abort(404)
     records, record_type, room_code, status, _, _ = _report_records()
-    headers = ["Record ID", "Date (UTC)", "Room", "Type", "Person", "Summary", "Status", "Submitted by"]
+    headers = [
+        "Record ID",
+        "Date (UTC)",
+        "Room",
+        "Type",
+        "Person",
+        "Summary",
+        "Status",
+        "Submitted by",
+    ]
     values = [
         [
             row["record_id"],

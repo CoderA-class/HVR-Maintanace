@@ -16,7 +16,7 @@
         </div>
     </header>
 
-    <div id="checks-filter-popup" class="app-popup filter-popup" hidden>
+    <dialog id="checks-filter-popup" class="modal app-popup filter-popup" aria-labelledby="checks-filter-title">
         <div class="popup-heading">
             <div>
                 <h2 id="checks-filter-title">Filter checks &amp; inspections</h2>
@@ -45,17 +45,17 @@
                 <button type="button" class="btn" data-popup-close>Close</button>
             </div>
         </form>
-    </div>
+    </dialog>
 
-    <div id="schedule-search-popup" class="app-popup search-popup" hidden>
+    <dialog id="schedule-search-popup" class="modal app-popup search-popup" aria-labelledby="schedule-search-title">
         <label class="field" for="schedule-search">
-            <span>Search rooms</span>
+            <span id="schedule-search-title">Search rooms</span>
             <input id="schedule-search" type="search" placeholder="Room, floor, or section">
         </label>
         <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close search">
             <svg aria-hidden="true"><use href="#i-close"/></svg>
         </button>
-    </div>
+    </dialog>
 
     {% if total %}
     <div class="progress-cards">

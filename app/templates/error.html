@@ -2,15 +2,22 @@
 {% block title %}{{ title }} | HVR Maintenance{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css', v=7) }}">
+<link rel="stylesheet" href="{{ static_asset('css/app.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/design-system.css') }}">
 {% endblock %}
 
 {% block content %}
 <div class="error-wrap">
     <h1>{{ title }}</h1>
     <p>{{ text }}</p>
-    <p class="muted">Error {{ code }}</p>
-    <a class="btn primary" href="{{ url_for('dashboard.index') }}">Go to the dashboard</a>
+    {% if code == 503 %}
+    <button class="btn primary" type="button" data-reload-page>Try again</button>
+    {% endif %}
+    {% if session.get('user_id') %}
+    <a class="btn" href="{{ url_for('dashboard.index') }}">Back to the dashboard</a>
+    {% else %}
+    <a class="btn" href="{{ url_for('auth.login') }}">Back to sign in</a>
+    {% endif %}
 </div>
+<script src="{{ static_asset('JS/app.js') }}" defer></script>
 {% endblock %}

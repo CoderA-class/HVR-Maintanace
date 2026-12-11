@@ -2,14 +2,23 @@ import secrets
 import time
 from functools import wraps
 
-from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import execute, query_one
 
 auth = Blueprint("auth", __name__)
-MAX_FAILED_ATTEMPTS = 5
-LOCK_MINUTES = 15
 SESSION_RECHECK_SECONDS = 60
 _GENERIC_ERROR = "Wrong username or password."
 _DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
@@ -52,8 +61,7 @@ def _find_user(username: str) -> dict | None:
     return query_one(
         """
         SELECT u.user_id, u.username, u.full_name, u.password_hash, u.is_active,
-               r.code AS role,
-               CASE WHEN u.locked_until > SYSUTCDATETIME() THEN 1 ELSE 0 END AS is_locked
+               u.failed_attempts, u.session_version, r.code AS role
         FROM dbo.users u
         JOIN dbo.roles r ON r.role_id = u.role_id
         WHERE LOWER(u.username) = LOWER(?)
@@ -76,18 +84,23 @@ def login_required(view):
             or now - checked > SESSION_RECHECK_SECONDS
             or not session.get("role")
             or not session.get("username")
+            or not isinstance(session.get("_session_version"), int)
         )
         if needs_check:
             current_user = query_one(
                 """
-                SELECT u.username, u.full_name, u.is_active, r.code AS role
+                SELECT u.username, u.full_name, u.is_active, u.session_version, r.code AS role
                 FROM dbo.users u
                 JOIN dbo.roles r ON r.role_id = u.role_id
                 WHERE u.user_id = ?
                 """,
                 (session["user_id"],),
             )
-            if current_user is None or not current_user["is_active"]:
+            if (
+                current_user is None
+                or not current_user["is_active"]
+                or current_user["session_version"] != session.get("_session_version")
+            ):
                 session.clear()
                 if request.path.startswith("/api/"):
                     return jsonify(error="authentication required"), 401
@@ -96,6 +109,7 @@ def login_required(view):
                 username=current_user["username"],
                 full_name=current_user["full_name"],
                 role=current_user["role"],
+                _session_version=current_user["session_version"],
                 _checked_at=now,
             )
         return view(*args, **kwargs)
@@ -123,22 +137,17 @@ def login():
         return redirect(url_for("dashboard.index"))
 
     next_url = request.values.get("next", "")
-    error = None
-
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         if not _csrf_ok():
-            error = "Your session expired. Please try again."
+            flash("Your session expired. Please try again.", "bad")
         else:
             user = _find_user(username) if username else None
             if user is None:
                 check_password_hash(_DUMMY_HASH, password)
-                error = _GENERIC_ERROR
+                flash(_GENERIC_ERROR, "bad")
                 _audit(None, "login_failed", f"unknown user: {username[:50]}")
-            elif user["is_locked"]:
-                error = "Too many attempts. Try again in 15 minutes."
-                _audit(user["user_id"], "login_blocked")
             elif user["is_active"] and check_password_hash(user["password_hash"], password):
                 execute(
                     "UPDATE dbo.users SET failed_attempts = 0, locked_until = NULL, "
@@ -152,28 +161,31 @@ def login():
                     username=user["username"],
                     full_name=user["full_name"],
                     role=user["role"],
+                    _session_version=user.get("session_version", 1),
                     _checked_at=time.time(),
                 )
                 _audit(user["user_id"], "login")
+                flash("You signed in successfully.", "ok")
                 return redirect(_safe_next(next_url))
             else:
+                previous_failures = max(0, int(user.get("failed_attempts") or 0))
+                time.sleep(min(2.0, 0.125 * (2 ** min(previous_failures, 4))))
                 execute(
                     """
                     UPDATE dbo.users
-                    SET failed_attempts = CASE WHEN failed_attempts + 1 >= ? THEN 0 ELSE failed_attempts + 1 END,
-                        locked_until = CASE WHEN failed_attempts + 1 >= ?
-                                            THEN DATEADD(MINUTE, ?, SYSUTCDATETIME())
-                                            ELSE locked_until END
+                    SET failed_attempts = CASE WHEN failed_attempts < 1000 THEN failed_attempts + 1 ELSE 1000 END,
+                        locked_until = NULL
                     WHERE user_id = ?
                     """,
-                    (MAX_FAILED_ATTEMPTS, MAX_FAILED_ATTEMPTS, LOCK_MINUTES, user["user_id"]),
+                    (user["user_id"],),
                 )
                 _audit(user["user_id"], "login_failed")
-                error = _GENERIC_ERROR
+                flash(_GENERIC_ERROR, "bad")
 
-    return render_template("login.html", error=error, next_url=next_url), (
-        400 if error else 200
-    )
+        login_url = url_for("auth.login", next=next_url) if next_url else url_for("auth.login")
+        return redirect(login_url)
+
+    return render_template("login.html", next_url=next_url)
 
 
 @auth.route("/logout", methods=["POST"])
@@ -184,4 +196,5 @@ def logout():
     session.clear()
     if user_id:
         _audit(user_id, "logout")
+    flash("You have been signed out.", "info")
     return redirect(url_for("auth.login"))

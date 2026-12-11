@@ -3,7 +3,7 @@
     const plan = document.getElementById('plan');
     const modal = document.getElementById('room-modal');
     const warning = document.getElementById('status-warning');
-    const svgBase = dash.dataset.svgBase;
+    const floorplanUrls = JSON.parse(dash.dataset.floorplanUrls || '{}');
     const kitchenSvgUrl = dash.dataset.kitchenSvgUrl;
     const editRoomUrl = dash.dataset.editRoomUrl || '';
     const floorSelect = document.getElementById('school-floor-select');
@@ -156,7 +156,8 @@
         if (!svgCache[key]) {
             const url = key === 'kitchen'
                 ? kitchenSvgUrl
-                : `${svgBase}${key}.svg?v=${Date.now()}`;
+                : floorplanUrls[key];
+            if (!url) throw new Error('Floorplan not found: ' + key);
             const res = await fetch(url);
             if (!res.ok) throw new Error('Floorplan not found: ' + key);
             svgCache[key] = await res.text();
@@ -182,6 +183,7 @@
             plan.replaceChildren(createEmptyState(
                 'Floorplan unavailable', 'This layout could not be loaded. Try selecting it again.', 'i-home', true
             ));
+            window.HVRToast?.('This floorplan could not be loaded. Reconnect and try again.', 'error');
             syncZoomControls();
             return;
         }
@@ -254,8 +256,10 @@
             statuses = await res.json();
             statusFailed = false;
         } catch {
+            const firstFailure = !statusFailed;
             statuses = {};
             statusFailed = true;
+            if (firstFailure) window.HVRToast?.('Room statuses could not be refreshed. Try again when the connection is available.', 'warning');
         }
         applyStatuses();
     }
@@ -319,8 +323,9 @@
         }
         const table = document.createElement('table');
         table.className = 'detail-table';
+        table.classList.toggle('inventory-condition-table', el.id === 'tab-inventory');
         const thead = table.createTHead().insertRow();
-        head.forEach(h => { const th = document.createElement('th'); th.textContent = h; thead.append(th); });
+        head.forEach(h => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = h; thead.append(th); });
         const tbody = table.createTBody();
         rows.forEach(r => {
             const tr = tbody.insertRow();
@@ -412,8 +417,10 @@
                     item.expected, item.actual, item.note,
                 ]), 'No inventory or condition results',
                 'No inventory or condition results have been recorded for this room.', 'i-box');
-            fillTable(document.getElementById('tab-tickets'), ['Issue', 'Status'],
-                d.tickets.map(t => [t.title, TICKET[t.status] || t.status]),
+            const ticketsPanel = document.getElementById('tab-tickets');
+            ticketsPanel.closest('.detail-section').hidden = !Array.isArray(d.tickets);
+            fillTable(ticketsPanel, ['Issue', 'Status'],
+                (d.tickets || []).map(t => [t.title, TICKET[t.status] || t.status]),
                 'No maintenance requests', 'No issues have been reported for this room.', 'i-wrench');
         } catch {
             if (requestId !== activeRoomRequest) return;
@@ -421,6 +428,7 @@
             document.getElementById('modal-insp').textContent = '-';
             document.getElementById('modal-error').textContent = 'Room details could not be loaded. Please try again.';
             document.getElementById('modal-error').hidden = false;
+            window.HVRToast?.('Room details could not be loaded. Please try again.', 'error');
         }
     }
 
@@ -434,6 +442,7 @@
         qr.hidden = true;
         document.getElementById('qr-loading').hidden = true;
         document.getElementById('qr-error').hidden = false;
+        window.HVRToast?.('The room QR code could not be loaded. Try again or use the room number.', 'error');
     });
 
     document.getElementById('modal-close').addEventListener('click', () => modal.close());

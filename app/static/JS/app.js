@@ -11,7 +11,7 @@
 
     function confirmSensitiveAction(message, buttonLabel) {
         if (!actionConfirmationDialog?.showModal || !actionConfirmationMessage || !actionConfirmationButton) {
-            return Promise.resolve(window.confirm(message));
+            return Promise.resolve(false);
         }
         actionConfirmationMessage.textContent = message;
         actionConfirmationButton.textContent = buttonLabel;
@@ -26,8 +26,80 @@
         });
     }
 
+    window.HVRConfirm = confirmSensitiveAction;
+
+    function setupToast(toast, onAction) {
+        const dismiss = () => toast.remove();
+        const closeButton = toast.querySelector('.toast-dismiss');
+        closeButton?.addEventListener('click', dismiss);
+        let timeout = null;
+        let remaining = 6000;
+        let startedAt = 0;
+        const persistent = toast.dataset.persistent === 'true' || toast.classList.contains('toast-error');
+        const pause = () => {
+            if (!timeout) return;
+            clearTimeout(timeout);
+            timeout = null;
+            remaining -= Date.now() - startedAt;
+        };
+        const resume = () => {
+            if (persistent || timeout || toast.matches(':hover') || toast.contains(document.activeElement)) return;
+            startedAt = Date.now();
+            timeout = window.setTimeout(dismiss, Math.max(0, remaining));
+        };
+        toast.addEventListener('mouseenter', pause);
+        toast.addEventListener('mouseleave', resume);
+        toast.addEventListener('focusin', pause);
+        toast.addEventListener('focusout', resume);
+        if (typeof onAction === 'function') {
+            const action = toast.querySelector('[data-toast-action]');
+            action?.addEventListener('click', () => {
+                onAction();
+                dismiss();
+            });
+        }
+        resume();
+    }
+
+    window.HVRToast = (message, variant = 'info', options = {}) => {
+        const stack = document.getElementById('toast-stack');
+        if (!stack) return null;
+        const toast = document.createElement('div');
+        const isError = variant === 'error';
+        toast.className = `toast toast-${variant}`;
+        toast.setAttribute('role', isError ? 'alert' : 'status');
+        if (isError) toast.dataset.persistent = 'true';
+        const text = document.createElement('span');
+        text.textContent = message;
+        toast.append(text);
+        if (options.actionLabel && typeof options.onAction === 'function') {
+            const action = document.createElement('button');
+            action.type = 'button';
+            action.className = 'toast-action';
+            action.dataset.toastAction = '';
+            action.textContent = options.actionLabel;
+            toast.append(action);
+        }
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'toast-dismiss';
+        close.setAttribute('aria-label', 'Dismiss notification');
+        close.textContent = '×';
+        toast.append(close);
+        stack.append(toast);
+        setupToast(toast, options.onAction);
+        return toast;
+    };
+
     actionConfirmationDialog?.addEventListener('click', event => {
         if (event.target === actionConfirmationDialog) actionConfirmationDialog.close('cancel');
+    });
+
+    document.querySelectorAll('[data-print-page]').forEach(button => {
+        button.addEventListener('click', () => window.print());
+    });
+    document.querySelectorAll('a[download]').forEach(link => {
+        link.addEventListener('click', () => window.HVRToast?.('Your download is starting.', 'info'));
     });
 
     document.querySelectorAll('[data-password-toggle]').forEach(button => {
@@ -64,6 +136,25 @@
         return legend || label || field.labels?.[0]?.textContent.trim() || field.name || 'This field';
     }
 
+    function validationMessage(field, label) {
+        if (field.validity.customError) return field.validationMessage;
+        if (field.validity.valueMissing) {
+            if (field.type === 'checkbox') return 'Select this option to continue.';
+            if (field.type === 'radio') return 'Choose an option to continue.';
+            if (field.tagName === 'SELECT') return `Choose an option for ${label.toLowerCase()}.`;
+            if (field.type === 'file') return 'Select a file to continue.';
+            return `Enter your ${label.toLowerCase()}.`;
+        }
+        if (field.validity.typeMismatch && field.type === 'email') return 'Enter a valid email address.';
+        if (field.validity.typeMismatch && field.type === 'url') return 'Enter a valid web address.';
+        if (field.validity.tooShort) return `Enter at least ${field.minLength} characters.`;
+        if (field.validity.tooLong) return `Use no more than ${field.maxLength} characters.`;
+        if (field.validity.rangeUnderflow) return `Enter a value no lower than ${field.min}.`;
+        if (field.validity.rangeOverflow) return `Enter a value no higher than ${field.max}.`;
+        if (field.validity.patternMismatch) return field.title || `Use the requested format for ${label.toLowerCase()}.`;
+        return 'Check this value and try again.';
+    }
+
     function updateValidationSummary(form) {
         const errors = formValidationErrors.get(form);
         if (!errors?.size) {
@@ -92,7 +183,7 @@
             const item = document.createElement('li');
             const link = document.createElement('a');
             link.href = `#${linkTarget.id}`;
-            link.textContent = `${label}: ${message}`;
+            link.textContent = `${label}: ${message.textContent}`;
             item.append(link);
             list.append(item);
         });
@@ -100,6 +191,7 @@
 
     function showValidationError(field) {
         const form = field.form;
+        if (form?.matches('.login-form')) return;
         if (!form || !field.willValidate || field.validity.valid) return;
         const group = validationGroup(field);
         const target = group[0];
@@ -125,7 +217,7 @@
             entry = { target, linkTarget, addedTabindex, group, message, label: validationLabel(target) };
             errors.set(target, entry);
         }
-        entry.message.textContent = field.validationMessage || 'Check this value and try again.';
+        entry.message.textContent = validationMessage(field, entry.label);
         entry.group.forEach(control => {
             control.setAttribute('aria-invalid', 'true');
             const describedBy = new Set((control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
@@ -403,53 +495,39 @@
         if (event.target === userModal) userModal.close();
     });
 
-    // ---- anchored page popups ----------------------------------------
+    // ---- page filter and search dialogs -------------------------------
     let activePopup = null;
     function closePopup(returnFocus = false) {
         if (!activePopup) return;
         const { popup, trigger } = activePopup;
-        popup.hidden = true;
-        popup.style.removeProperty('left');
-        popup.style.removeProperty('top');
-        popup.style.removeProperty('visibility');
+        if (popup.open) popup.close();
         trigger.setAttribute('aria-expanded', 'false');
         activePopup = null;
         if (returnFocus) trigger.focus();
     }
 
-    function positionPopup(popup, trigger) {
-        const triggerRect = trigger.getBoundingClientRect();
-        const popupRect = popup.getBoundingClientRect();
-        const gutter = 12;
-        const left = Math.max(gutter, Math.min(
-            triggerRect.right - popupRect.width,
-            window.innerWidth - popupRect.width - gutter
-        ));
-        const below = triggerRect.bottom + 8;
-        const top = below + popupRect.height <= window.innerHeight - gutter
-            ? below
-            : Math.max(gutter, triggerRect.top - popupRect.height - 8);
-        popup.style.left = `${left}px`;
-        popup.style.top = `${top}px`;
-    }
-
     document.querySelectorAll('[data-popup-trigger]').forEach(trigger => {
+        const popup = document.getElementById(trigger.dataset.popupTrigger);
+        if (!popup || typeof popup.showModal !== 'function') return;
+
         trigger.addEventListener('click', () => {
-            const popup = document.getElementById(trigger.dataset.popupTrigger);
-            if (!popup) return;
             if (activePopup?.popup === popup) {
                 closePopup();
                 return;
             }
             closePopup();
-            document.body.append(popup);
-            popup.hidden = false;
-            popup.style.visibility = 'hidden';
-            positionPopup(popup, trigger);
-            popup.style.removeProperty('visibility');
+            popup.showModal();
             trigger.setAttribute('aria-expanded', 'true');
             activePopup = { popup, trigger };
             popup.querySelector('input, select, textarea')?.focus();
+        });
+
+        popup.addEventListener('close', () => {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (activePopup?.popup === popup) activePopup = null;
+        });
+        popup.addEventListener('click', event => {
+            if (event.target === popup) closePopup(true);
         });
     });
     document.querySelectorAll('[data-dialog-close]').forEach(button => {
@@ -462,30 +540,15 @@
         });
     });
     document.querySelectorAll('[data-popup-close]').forEach(button => {
-        button.addEventListener('click', () => closePopup(true));
+        button.addEventListener('click', () => {
+            if (activePopup?.popup === button.closest('dialog')) closePopup(true);
+        });
     });
     document.querySelectorAll('[data-dialog-open]').forEach(button => {
         button.addEventListener('click', () => {
             document.getElementById(button.dataset.dialogOpen)?.showModal();
         });
     });
-    document.addEventListener('pointerdown', event => {
-        if (!activePopup) return;
-        if (!activePopup.popup.contains(event.target) && !activePopup.trigger.contains(event.target)) {
-            closePopup();
-        }
-    });
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && activePopup) closePopup(true);
-    });
-    window.addEventListener('resize', () => {
-        if (!window.matchMedia('(max-width: 900px)').matches) closePopup();
-    });
-    window.addEventListener('scroll', event => {
-        if (activePopup && !window.matchMedia('(max-width: 900px)').matches
-            && !activePopup.popup.contains(event.target)) closePopup();
-    }, true);
-
     // ---- room category tabs ------------------------------------------
     const roomTabs = [...document.querySelectorAll('button[role="tab"][data-room-category]')];
     const managedRooms = [...document.querySelectorAll('.managed-room-card')];
@@ -534,8 +597,10 @@
     else roomMobileView.addListener(updateRoomListForViewport);
     renderManagedRooms();
 
-    // ---- flash messages fade away ----
-    document.querySelectorAll('.flash').forEach(el => setTimeout(() => el.remove(), 7000));
+    document.querySelectorAll('[data-toast]').forEach(toast => setupToast(toast));
+    document.querySelectorAll('[data-reload-page]').forEach(button => {
+        button.addEventListener('click', () => window.location.reload());
+    });
 
     function createResponsiveTableBrowser(table, rowSelector, itemName) {
         const rows = [...table.querySelectorAll(rowSelector)];
@@ -580,6 +645,7 @@
         tableWrap.insertAdjacentElement('afterend', controls);
 
         const mobileView = window.matchMedia('(max-width: 900px)');
+        const desktopPageSize = 25;
         let matchingRows = rows;
         let currentPage = 1;
         let mobileVisible = 5;
@@ -587,7 +653,7 @@
         function render() {
             const isMobile = mobileView.matches;
             const total = matchingRows.length;
-            const pageSize = isMobile ? 5 : Math.max(total, 1);
+            const pageSize = isMobile ? 5 : desktopPageSize;
             const pageCount = Math.max(1, Math.ceil(total / pageSize));
             currentPage = Math.min(currentPage, pageCount);
 
@@ -641,7 +707,7 @@
             render();
         });
         next.addEventListener('click', () => {
-            currentPage = Math.min(Math.ceil(matchingRows.length / 10), currentPage + 1);
+            currentPage = Math.min(Math.ceil(matchingRows.length / desktopPageSize), currentPage + 1);
             render();
         });
         pageNumbers.addEventListener('click', event => {

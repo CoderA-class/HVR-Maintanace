@@ -152,7 +152,7 @@
 
         <section class="card check-image-section" aria-labelledby="check-images-title">
             <h2 id="check-images-title">Photos and evidence <span class="muted">(optional)</span></h2>
-            <p class="muted">Attach up to four JPEG, PNG, or WebP images. Each image can be up to 3 MB.</p>
+            <p class="muted">Attach up to four JPEG, PNG, or WebP images. Each image can be up to 5 MB.</p>
             <div class="check-image-pickers">
                 <label class="btn check-image-picker">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
@@ -242,7 +242,7 @@
 {% endblock %}
 
 {% block page_scripts %}
-<script src="{{ url_for('static', filename='JS/signature_pad.js', v=4) }}"></script>
-<script src="{{ url_for('static', filename='JS/check_form.js', v=3) }}"></script>
-<script src="{{ url_for('static', filename='JS/check_images.js', v=1) }}"></script>
+<script src="{{ static_asset('JS/signature_pad.js') }}"></script>
+<script src="{{ static_asset('JS/check_form.js') }}"></script>
+<script src="{{ static_asset('JS/check_images.js') }}"></script>
 {% endblock %}

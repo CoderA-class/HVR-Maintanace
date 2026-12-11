@@ -6,7 +6,17 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from werkzeug.security import generate_password_hash
 
 from app.db import DB_ERROR_TYPES, DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
@@ -21,9 +31,25 @@ SVG_NS = "http://www.w3.org/2000/svg"
 SVG_TAGS = {"svg", "g", "path", "text"}
 SVG_CLASSES = {"floorplan", "fp-title", "fp-area", "fp-alabel", "fp-room", "fp-num", "fp-sub"}
 SVG_ATTRIBUTES = {
-    "viewBox", "width", "height", "preserveAspectRatio", "class", "data-floor",
-    "role", "aria-label", "x", "y", "text-anchor", "transform", "d",
-    "tabindex", "data-room", "data-name", "fill", "stroke", "stroke-width",
+    "viewBox",
+    "width",
+    "height",
+    "preserveAspectRatio",
+    "class",
+    "data-floor",
+    "role",
+    "aria-label",
+    "x",
+    "y",
+    "text-anchor",
+    "transform",
+    "d",
+    "tabindex",
+    "data-room",
+    "data-name",
+    "fill",
+    "stroke",
+    "stroke-width",
 }
 ROOM_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,29}\Z")
 LEVEL_CODE = re.compile(r"[a-z0-9][a-z0-9_-]{0,19}\Z")
@@ -35,6 +61,16 @@ TRANSFORM = re.compile(
     r"(?:[,\s]+-?(?:\d+(?:\.\d*)?|\.\d+)){0,2}\s*\)\Z"
 )
 MIN_PASSWORD_LENGTH = 10
+CHECKLIST_IDENTIFIERS = {
+    ("condition_items", "condition_item_id"),
+    ("inspection_items", "inspection_item_id"),
+}
+
+
+def _assert_checklist_identifier(table: str, id_column: str) -> None:
+    # These identifiers must come from the fixed checklist action branches, never request data.
+    if (table, id_column) not in CHECKLIST_IDENTIFIERS:
+        raise RuntimeError("Invalid checklist SQL identifier")
 
 
 def _validate_floorplan(data: bytes) -> tuple[bytes, dict[str, str]]:
@@ -76,13 +112,9 @@ def _validate_floorplan(data: bytes) -> tuple[bytes, dict[str, str]]:
                 raise ValueError("The SVG contains an unsupported namespaced attribute.")
             if raw_name not in SVG_ATTRIBUTES:
                 raise ValueError(f"The SVG contains an unsupported attribute: {raw_name}.")
-            if raw_name == "class" and any(
-                name not in SVG_CLASSES for name in value.split()
-            ):
+            if raw_name == "class" and any(name not in SVG_CLASSES for name in value.split()):
                 raise ValueError("The SVG contains an unsupported CSS class.")
-            if raw_name == "d" and (
-                len(value) > 100_000 or not PATH_DATA.fullmatch(value)
-            ):
+            if raw_name == "d" and (len(value) > 100_000 or not PATH_DATA.fullmatch(value)):
                 raise ValueError("The SVG contains invalid path data.")
             if raw_name == "transform" and not TRANSFORM.fullmatch(value):
                 raise ValueError("The SVG contains an unsupported transform.")
@@ -105,9 +137,7 @@ def _validate_floorplan(data: bytes) -> tuple[bytes, dict[str, str]]:
 
     view_box = root.attrib.get("viewBox", "")
     try:
-        x, y, width, height = (
-            float(part) for part in re.split(r"[\s,]+", view_box.strip())
-        )
+        x, y, width, height = (float(part) for part in re.split(r"[\s,]+", view_box.strip()))
     except (ValueError, TypeError):
         raise ValueError("The SVG must have a valid four-number viewBox.") from None
     if (
@@ -318,9 +348,7 @@ def edit_user(user_id: int):
         (username, user_id),
     ):
         error = "That username is already in use."
-    elif user_id == session.get("user_id") and (
-        role_code != "ADMIN" or not is_active
-    ):
+    elif user_id == session.get("user_id") and (role_code != "ADMIN" or not is_active):
         error = "You cannot remove your own administrator access."
 
     if error:
@@ -341,8 +369,10 @@ def edit_user(user_id: int):
             current_user = cursor.fetchone()
             if current_user is None:
                 abort(404)
-            if current_user[0] and current_user[1] == "ADMIN" and (
-                not is_active or role_code != "ADMIN"
+            if (
+                current_user[0]
+                and current_user[1] == "ADMIN"
+                and (not is_active or role_code != "ADMIN")
             ):
                 cursor.execute(
                     """
@@ -355,12 +385,19 @@ def edit_user(user_id: int):
                 if cursor.fetchone()[0] <= 1:
                     raise ValueError("At least one active administrator must remain.")
 
+            invalidate_sessions = int(
+                bool(password)
+                or not current_user[0]
+                or is_active != current_user[0]
+                or role_code != current_user[1]
+            )
             if password:
                 cursor.execute(
                     """
                     UPDATE dbo.users
                     SET username = ?, full_name = ?, role_id = ?, is_active = ?,
-                        password_hash = ?, updated_at = SYSUTCDATETIME()
+                        password_hash = ?, updated_at = SYSUTCDATETIME(),
+                        session_version = session_version + ?
                     WHERE user_id = ?
                     """,
                     username,
@@ -368,6 +405,7 @@ def edit_user(user_id: int):
                     role["role_id"],
                     is_active,
                     password_hash,
+                    invalidate_sessions,
                     user_id,
                 )
             else:
@@ -375,13 +413,15 @@ def edit_user(user_id: int):
                     """
                     UPDATE dbo.users
                     SET username = ?, full_name = ?, role_id = ?, is_active = ?,
-                        updated_at = SYSUTCDATETIME()
+                        updated_at = SYSUTCDATETIME(),
+                        session_version = session_version + ?
                     WHERE user_id = ?
                     """,
                     username,
                     full_name,
                     role["role_id"],
                     is_active,
+                    invalidate_sessions,
                     user_id,
                 )
     except DB_INTEGRITY_ERROR_TYPES:
@@ -389,7 +429,12 @@ def edit_user(user_id: int):
     except ValueError as exc:
         return _render_users(form_user, str(exc))
 
-    if user_id == session.get("user_id"):
+    is_current_user = user_id == session.get("user_id")
+    if is_current_user and invalidate_sessions:
+        session.clear()
+        flash("Your account security settings changed. Sign in again to continue.", "info")
+        return redirect(url_for("auth.login"))
+    if is_current_user:
         session.update(username=username, full_name=full_name, role=role_code)
     audit("user_updated", "user", f"Updated {username} (user ID {user_id})")
     flash(f"User {username} was updated.", "ok")
@@ -468,7 +513,10 @@ def edit_room(code: str):
                         )
                         item = cursor.fetchone()
                         if item is None:
-                            flash("Choose an inventory item that is not already assigned to this room.", "bad")
+                            flash(
+                                "Choose an inventory item that is not already assigned to this room.",
+                                "bad",
+                            )
                             return redirect(url_for("admin.edit_room", code=code))
                         item_type_id = item[0]
                     elif action == "create_room_inventory":
@@ -528,9 +576,16 @@ def edit_room(code: str):
                         expected_qty,
                     )
             except DB_INTEGRITY_ERROR_TYPES:
-                flash("The item could not be added because it is already assigned to this room.", "bad")
+                flash(
+                    "The item could not be added because it is already assigned to this room.",
+                    "bad",
+                )
                 return redirect(url_for("admin.edit_room", code=code))
-            audit("room_inventory_item_added", "location", f"{code}: item type {item_type_id}, expected {expected_qty}")
+            audit(
+                "room_inventory_item_added",
+                "location",
+                f"{code}: item type {item_type_id}, expected {expected_qty}",
+            )
             flash(f"Inventory item added to room {code}.", "ok")
             return redirect(url_for("admin.edit_room", code=code))
 
@@ -631,11 +686,24 @@ def floorplans():
             if not section_id:
                 raise ValueError("Choose a section.")
             if not LEVEL_CODE.fullmatch(level_code):
-                raise ValueError("Floor code must use lowercase letters, numbers, hyphens, or underscores.")
+                raise ValueError(
+                    "Floor code must use lowercase letters, numbers, hyphens, or underscores."
+                )
             if not level_name or len(level_name) > 50:
                 raise ValueError("Enter a floor name of up to 50 characters.")
-            if upload is None or not upload.filename or Path(upload.filename).suffix.lower() != ".svg":
+            if (
+                upload is None
+                or not upload.filename
+                or Path(upload.filename).suffix.lower() != ".svg"
+            ):
                 raise ValueError("Choose a floorplan file with the .svg extension.")
+            if upload.mimetype not in {
+                "image/svg+xml",
+                "application/xml",
+                "text/xml",
+                "application/octet-stream",
+            }:
+                raise ValueError("Choose a valid SVG floorplan file.")
 
             svg_data, room_names = _validate_floorplan(upload.stream.read(MAX_FLOORPLAN_BYTES + 1))
             room_codes = list(room_names)
@@ -647,7 +715,9 @@ def floorplans():
                 raise ValueError("The selected section does not exist.")
             section = section_rows[0]
             if not re.fullmatch(r"[a-z0-9_-]{1,20}", section["code"]):
-                raise ValueError("The selected section has an invalid code; contact an administrator.")
+                raise ValueError(
+                    "The selected section has an invalid code; contact an administrator."
+                )
 
             svg_key = f"{section['code']}_{level_code}"
             if len(svg_key) > 60:
@@ -662,7 +732,8 @@ def floorplans():
             )
             floor = next(
                 (
-                    row for row in matching_floors
+                    row
+                    for row in matching_floors
                     if row["section_id"] == section_id and row["level_code"] == level_code
                 ),
                 None,
@@ -671,7 +742,9 @@ def floorplans():
                 row["svg_key"] == svg_key and row["section_id"] != section_id
                 for row in matching_floors
             ):
-                raise ValueError("The generated floorplan key is already assigned to another floor.")
+                raise ValueError(
+                    "The generated floorplan key is already assigned to another floor."
+                )
             if floor is not None:
                 svg_key = floor["svg_key"]
 
@@ -704,16 +777,19 @@ def floorplans():
                     )
             if misplaced:
                 codes = ", ".join(misplaced)
-                raise ValueError(f"These room codes already belong to another floor: {codes}. Room codes must be unique.")
-            new_room_codes = sorted(
-                set(room_codes) - floor_room_codes
-            )
+                raise ValueError(
+                    f"These room codes already belong to another floor: {codes}. Room codes must be unique."
+                )
+            new_room_codes = sorted(set(room_codes) - floor_room_codes)
 
-            static_dir = Path(current_app.root_path) / "static" / "floorplans"
-            static_dir.mkdir(parents=True, exist_ok=True)
-            destination = static_dir / f"{svg_key}.svg"
-            if floor is None and destination.exists():
-                raise ValueError("A floorplan file with that key already exists. Contact an administrator.")
+            floorplan_dir = Path(current_app.instance_path) / "floorplans"
+            floorplan_dir.mkdir(parents=True, exist_ok=True)
+            destination = floorplan_dir / f"{svg_key}.svg"
+            bundled_destination = Path(current_app.static_folder) / "floorplans" / f"{svg_key}.svg"
+            if floor is None and (destination.exists() or bundled_destination.exists()):
+                raise ValueError(
+                    "A floorplan file with that key already exists. Contact an administrator."
+                )
 
             temp_path = None
             backup_path = None
@@ -724,7 +800,7 @@ def floorplans():
                     mode="wb",
                     prefix=".floorplan-",
                     suffix=".tmp",
-                    dir=static_dir,
+                    dir=floorplan_dir,
                     delete=False,
                 ) as temp:
                     temp_path = Path(temp.name)
@@ -733,7 +809,7 @@ def floorplans():
                     with tempfile.NamedTemporaryFile(
                         prefix=".floorplan-backup-",
                         suffix=".tmp",
-                        dir=static_dir,
+                        dir=floorplan_dir,
                         delete=False,
                     ) as backup:
                         backup_path = Path(backup.name)
@@ -851,27 +927,40 @@ def checklists():
         action = request.form.get("action", "")
         if action == "undo_status":
             undo = session.get("_checklist_status_undo")
-            if not undo or int(undo.get("item_id", 0)) < 1:
+            if not isinstance(undo, dict) or undo.get("kind") not in {"condition", "inspection"}:
+                abort(400)
+            try:
+                undo_item_id = int(undo.get("item_id", 0))
+                undo_is_active = int(undo.get("is_active", -1))
+            except (TypeError, ValueError):
+                abort(400)
+            if undo_item_id < 1 or undo_is_active not in {0, 1}:
                 abort(400)
             table, id_column = (
                 ("condition_items", "condition_item_id")
-                if undo.get("kind") == "condition" else ("inspection_items", "inspection_item_id")
+                if undo.get("kind") == "condition"
+                else ("inspection_items", "inspection_item_id")
             )
+            _assert_checklist_identifier(table, id_column)
             with transaction() as cursor:
                 cursor.execute(
                     f"UPDATE dbo.{table} SET is_active = ? WHERE {id_column} = ?",
-                    int(undo["is_active"]),
-                    int(undo["item_id"]),
+                    undo_is_active,
+                    undo_item_id,
                 )
             session.pop("_checklist_status_undo", None)
-            audit("checklist_item_status_undo", "checklist", str(undo["item_id"]))
+            audit("checklist_item_status_undo", "checklist", str(undo_item_id))
             flash("Checklist item status restored.", "ok")
             return redirect(url_for("admin.checklists"))
 
         if action in {"add_condition", "add_inspection"}:
             add_anchor = "condition-add" if action == "add_condition" else "inspection-add"
             name = request.form.get("name", "").strip()
-            names = [value.strip() for value in request.form.get("names", "").splitlines() if value.strip()] or [name]
+            names = [
+                value.strip()
+                for value in request.form.get("names", "").splitlines()
+                if value.strip()
+            ] or [name]
             category = request.form.get("category", "").strip()
             limit = 100 if action == "add_condition" else 200
             if not names[0] or len(names) > 50 or any(len(value) > limit for value in names):
@@ -973,8 +1062,13 @@ def checklists():
                 table, id_column, entity = "condition_items", "condition_item_id", "condition_item"
                 kind = "condition"
             else:
-                table, id_column, entity = "inspection_items", "inspection_item_id", "inspection_item"
+                table, id_column, entity = (
+                    "inspection_items",
+                    "inspection_item_id",
+                    "inspection_item",
+                )
                 kind = "inspection"
+            _assert_checklist_identifier(table, id_column)
             item = query_one(
                 f"SELECT {id_column} AS id, is_active FROM dbo.{table} WHERE {id_column} = ?",
                 (item_id,),
@@ -1005,10 +1099,17 @@ def checklists():
             is_condition = action == "rename_condition"
             table, id_column, entity, max_length = (
                 ("condition_items", "condition_item_id", "condition_item", 100)
-                if is_condition else ("inspection_items", "inspection_item_id", "inspection_item", 200)
+                if is_condition
+                else ("inspection_items", "inspection_item_id", "inspection_item", 200)
             )
+            _assert_checklist_identifier(table, id_column)
             category = request.form.get("category", "").strip()
-            if item_id < 1 or not name or len(name) > max_length or (not is_condition and (not category or len(category) > 100)):
+            if (
+                item_id < 1
+                or not name
+                or len(name) > max_length
+                or (not is_condition and (not category or len(category) > 100))
+            ):
                 flash("Enter a valid checklist item name and category.", "bad")
                 return redirect(url_for("admin.checklists"))
             if is_condition:
@@ -1032,9 +1133,16 @@ def checklists():
                 return redirect(url_for("admin.checklists"))
             with transaction() as cursor:
                 if is_condition:
-                    cursor.execute(f"UPDATE dbo.{table} SET name = ? WHERE {id_column} = ?", name, item_id)
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET name = ? WHERE {id_column} = ?", name, item_id
+                    )
                 else:
-                    cursor.execute(f"UPDATE dbo.{table} SET name = ?, category = ? WHERE {id_column} = ?", name, category, item_id)
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET name = ?, category = ? WHERE {id_column} = ?",
+                        name,
+                        category,
+                        item_id,
+                    )
             audit(f"{entity}_renamed", entity, str(item_id))
             flash("Checklist item updated. Existing reports retain their recorded answers.", "ok")
             return redirect(url_for("admin.checklists"))
@@ -1046,8 +1154,16 @@ def checklists():
                 flash("Enter a category name of up to 100 characters.", "bad")
                 return redirect(url_for("admin.checklists"))
             with transaction() as cursor:
-                cursor.execute("UPDATE dbo.inspection_items SET category = ? WHERE LOWER(category) = LOWER(?)", new_category, old_category)
-            audit("inspection_category_renamed", "inspection_category", f"{old_category} -> {new_category}")
+                cursor.execute(
+                    "UPDATE dbo.inspection_items SET category = ? WHERE LOWER(category) = LOWER(?)",
+                    new_category,
+                    old_category,
+                )
+            audit(
+                "inspection_category_renamed",
+                "inspection_category",
+                f"{old_category} -> {new_category}",
+            )
             flash("Inspection category renamed.", "ok")
             return redirect(url_for("admin.checklists"))
 
@@ -1058,16 +1174,27 @@ def checklists():
             except ValueError:
                 abort(400)
             condition = action == "reorder_condition"
-            table, id_column = ("condition_items", "condition_item_id") if condition else ("inspection_items", "inspection_item_id")
+            table, id_column = (
+                ("condition_items", "condition_item_id")
+                if condition
+                else ("inspection_items", "inspection_item_id")
+            )
+            _assert_checklist_identifier(table, id_column)
             category = request.form.get("category", "").strip()
             source_category = request.form.get("source_category", "").strip()
-            if not ordered_ids or len(ordered_ids) > 500 or len(set(ordered_ids)) != len(ordered_ids):
+            if (
+                not ordered_ids
+                or len(ordered_ids) > 500
+                or len(set(ordered_ids)) != len(ordered_ids)
+            ):
                 abort(400)
             if not condition and (not category or len(category) > 100):
                 abort(400)
             with transaction() as cursor:
                 if not condition and moved_item_id:
-                    cursor.execute(f"SELECT category FROM dbo.{table} WHERE {id_column} = ?", moved_item_id)
+                    cursor.execute(
+                        f"SELECT category FROM dbo.{table} WHERE {id_column} = ?", moved_item_id
+                    )
                     current_item = cursor.fetchone()
                     if current_item is None or current_item[0] != source_category:
                         abort(400)
@@ -1082,12 +1209,19 @@ def checklists():
                 if condition:
                     cursor.execute(f"SELECT {id_column} FROM dbo.{table} ORDER BY sort_order, name")
                 else:
-                    cursor.execute(f"SELECT {id_column} FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name", category)
+                    cursor.execute(
+                        f"SELECT {id_column} FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name",
+                        category,
+                    )
                 existing_ids = [row[0] for row in cursor.fetchall()]
                 if set(existing_ids) != set(ordered_ids):
                     abort(400)
                 for position, ordered_id in enumerate(ordered_ids, start=1):
-                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", position * 10, ordered_id)
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?",
+                        position * 10,
+                        ordered_id,
+                    )
             audit("checklist_items_reordered", "checklist", action.removeprefix("reorder_"))
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return "", 204
@@ -1103,20 +1237,46 @@ def checklists():
             if item_id < 1 or direction not in {"up", "down"}:
                 abort(400)
             condition = action == "move_condition"
-            table, id_column = ("condition_items", "condition_item_id") if condition else ("inspection_items", "inspection_item_id")
+            table, id_column = (
+                ("condition_items", "condition_item_id")
+                if condition
+                else ("inspection_items", "inspection_item_id")
+            )
+            _assert_checklist_identifier(table, id_column)
             category = request.form.get("category", "").strip()
             with transaction() as cursor:
                 if condition:
-                    cursor.execute(f"SELECT {id_column}, sort_order FROM dbo.{table} ORDER BY sort_order, name")
+                    cursor.execute(
+                        f"SELECT {id_column}, sort_order FROM dbo.{table} ORDER BY sort_order, name"
+                    )
                 else:
-                    cursor.execute(f"SELECT {id_column}, sort_order FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name", category)
+                    cursor.execute(
+                        f"SELECT {id_column}, sort_order FROM dbo.{table} WHERE category = ? ORDER BY sort_order, name",
+                        category,
+                    )
                 ordered = cursor.fetchall()
-                position = next((index for index, row in enumerate(ordered) if row[0] == item_id), None)
-                target = position - 1 if position is not None and direction == "up" else position + 1 if position is not None else None
+                position = next(
+                    (index for index, row in enumerate(ordered) if row[0] == item_id), None
+                )
+                target = (
+                    position - 1
+                    if position is not None and direction == "up"
+                    else position + 1
+                    if position is not None
+                    else None
+                )
                 if position is not None and 0 <= target < len(ordered):
                     first, second = ordered[position], ordered[target]
-                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", second[1], first[0])
-                    cursor.execute(f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?", first[1], second[0])
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?",
+                        second[1],
+                        first[0],
+                    )
+                    cursor.execute(
+                        f"UPDATE dbo.{table} SET sort_order = ? WHERE {id_column} = ?",
+                        first[1],
+                        second[0],
+                    )
             return redirect(url_for("admin.checklists"))
 
         abort(400)

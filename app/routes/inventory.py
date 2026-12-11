@@ -1,13 +1,30 @@
 import csv
 import io
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from app.db import DB_INTEGRITY_ERROR_TYPES, execute, query_all, query_one, transaction
 from app.helpers import audit, get_room
 from app.routes.auth import _csrf_ok, roles_required
 
 inventory = Blueprint("inventory", __name__)
+
+
+def _csv_cell(value):
+    if isinstance(value, str) and value.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
 
 @inventory.route("/inventory")
 @roles_required("ADMIN")
@@ -106,29 +123,14 @@ def export_inventory():
         ORDER BY s.name, f.level_name, l.code, it.name
         """
     )
-
-
-@inventory.route("/inventory/catalogue.csv")
-@roles_required("ADMIN")
-def export_catalogue():
-    rows = query_all(
-        "SELECT name, description, is_active FROM dbo.item_types ORDER BY name"
-    )
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(["name", "description", "active"])
-    writer.writerows((row["name"], row["description"] or "", row["is_active"]) for row in rows)
-    return Response(
-        "\ufeff" + output.getvalue(),
-        mimetype="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="hvr-inventory-catalogue.csv"'},
-    )
     section = request.args.get("section", "")
     floor = request.args.get("floor", "")
     problems_only = request.args.get("problems") == "1"
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["Room", "Room name", "Section", "Floor", "Item", "Expected", "Last counted", "Difference"])
+    writer.writerow(
+        ["Room", "Room name", "Section", "Floor", "Item", "Expected", "Last counted", "Difference"]
+    )
     for row in rows:
         if section and row["section_name"] != section:
             continue
@@ -137,14 +139,41 @@ def export_catalogue():
         difference = row["actual"] - row["expected"] if row["actual"] is not None else ""
         if problems_only and difference in (0, ""):
             continue
-        writer.writerow([
-            row["room_code"], row["room_name"], row["section_name"], row["level_name"],
-            row["item_name"], row["expected"], row["actual"] if row["actual"] is not None else "Never counted", difference,
-        ])
+        writer.writerow(
+            _csv_cell(value)
+            for value in [
+                row["room_code"],
+                row["room_name"],
+                row["section_name"],
+                row["level_name"],
+                row["item_name"],
+                row["expected"],
+                row["actual"] if row["actual"] is not None else "Never counted",
+                difference,
+            ]
+        )
     return Response(
         "\ufeff" + output.getvalue(),
         mimetype="text/csv",
         headers={"Content-Disposition": 'attachment; filename="hvr-inventory-overview.csv"'},
+    )
+
+
+@inventory.route("/inventory/catalogue.csv")
+@roles_required("ADMIN")
+def export_catalogue():
+    rows = query_all("SELECT name, description, is_active FROM dbo.item_types ORDER BY name")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["name", "description", "active"])
+    writer.writerows(
+        [_csv_cell(row["name"]), _csv_cell(row["description"] or ""), row["is_active"]]
+        for row in rows
+    )
+    return Response(
+        "\ufeff" + output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="hvr-inventory-catalogue.csv"'},
     )
 
 
@@ -171,22 +200,34 @@ def bulk_assign():
         return redirect(url_for("inventory.overview", _anchor="by-room"))
     try:
         with transaction() as cursor:
-            cursor.execute("SELECT item_type_id FROM dbo.item_types WHERE item_type_id = ? AND is_active = 1", item_id)
+            cursor.execute(
+                "SELECT item_type_id FROM dbo.item_types WHERE item_type_id = ? AND is_active = 1",
+                item_id,
+            )
             if cursor.fetchone() is None:
                 abort(404)
             assigned = 0
             for room_id in selected_ids:
-                cursor.execute("SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1", room_id)
+                cursor.execute(
+                    "SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1",
+                    room_id,
+                )
                 if cursor.fetchone() is None:
                     continue
                 cursor.execute(
                     "UPDATE dbo.location_inventory SET expected_qty = ? WHERE location_id = ? AND item_type_id = ?",
-                    quantity, room_id, item_id,
+                    quantity,
+                    room_id,
+                    item_id,
                 )
                 cursor.execute(
                     "INSERT INTO dbo.location_inventory (location_id, item_type_id, expected_qty) "
                     "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM dbo.location_inventory WHERE location_id = ? AND item_type_id = ?)",
-                    room_id, item_id, quantity, room_id, item_id,
+                    room_id,
+                    item_id,
+                    quantity,
+                    room_id,
+                    item_id,
                 )
                 assigned += 1
     except DB_INTEGRITY_ERROR_TYPES:
@@ -211,7 +252,10 @@ def copy_room_inventory():
         flash("Choose a source room and one or more different destination rooms.", "bad")
         return redirect(url_for("inventory.overview", _anchor="by-room"))
     with transaction() as cursor:
-        cursor.execute("SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1", source_id)
+        cursor.execute(
+            "SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1",
+            source_id,
+        )
         if cursor.fetchone() is None:
             abort(404)
         cursor.execute(
@@ -224,22 +268,34 @@ def copy_room_inventory():
             return redirect(url_for("inventory.overview", _anchor="by-room"))
         copied_to = 0
         for target_id in target_ids:
-            cursor.execute("SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1", target_id)
+            cursor.execute(
+                "SELECT location_id FROM dbo.locations WHERE location_id = ? AND is_active = 1",
+                target_id,
+            )
             if cursor.fetchone() is None:
                 continue
             for item_id, quantity in source_inventory:
                 cursor.execute(
                     "UPDATE dbo.location_inventory SET expected_qty = ? WHERE location_id = ? AND item_type_id = ?",
-                    quantity, target_id, item_id,
+                    quantity,
+                    target_id,
+                    item_id,
                 )
                 cursor.execute(
                     "INSERT INTO dbo.location_inventory (location_id, item_type_id, expected_qty) "
                     "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM dbo.location_inventory WHERE location_id = ? AND item_type_id = ?)",
-                    target_id, item_id, quantity, target_id, item_id,
+                    target_id,
+                    item_id,
+                    quantity,
+                    target_id,
+                    item_id,
                 )
             copied_to += 1
     audit("room_inventory_copied", "location", f"source {source_id} to {copied_to} rooms")
-    flash(f"Inventory copied to {copied_to} rooms. Existing quantities for matching items were updated.", "ok")
+    flash(
+        f"Inventory copied to {copied_to} rooms. Existing quantities for matching items were updated.",
+        "ok",
+    )
     return redirect(url_for("inventory.overview", _anchor="by-room"))
 
 
@@ -259,7 +315,11 @@ def add_item_type():
     else:
         try:
             with transaction() as cursor:
-                cursor.execute("INSERT INTO dbo.item_types (name, description) VALUES (?, ?)", name, description or None)
+                cursor.execute(
+                    "INSERT INTO dbo.item_types (name, description) VALUES (?, ?)",
+                    name,
+                    description or None,
+                )
         except DB_INTEGRITY_ERROR_TYPES:
             flash("An inventory item with that name already exists.", "bad")
         else:
@@ -314,13 +374,20 @@ def set_item_type_active(item_id: int):
         abort(400)
     if is_active not in {0, 1}:
         abort(400)
-    item = query_one("SELECT name, is_active FROM dbo.item_types WHERE item_type_id = ?", (item_id,))
+    item = query_one(
+        "SELECT name, is_active FROM dbo.item_types WHERE item_type_id = ?", (item_id,)
+    )
     if item is None:
         abort(404)
     session["_inventory_status_undo"] = {"item_id": item_id, "is_active": item["is_active"]}
     execute("UPDATE dbo.item_types SET is_active = ? WHERE item_type_id = ?", (is_active, item_id))
     audit("item_type_status_changed", "item_type", f"{item_id}: active={is_active}")
-    flash("Inventory item activated." if is_active else "Inventory item deactivated; existing room assignments and check history are retained.", "ok")
+    flash(
+        "Inventory item activated."
+        if is_active
+        else "Inventory item deactivated; existing room assignments and check history are retained.",
+        "ok",
+    )
     return redirect(url_for("inventory.overview", _anchor="catalogue"))
 
 
@@ -332,7 +399,10 @@ def undo_item_type_status(item_id: int):
     undo = session.get("_inventory_status_undo")
     if not undo or undo.get("item_id") != item_id:
         abort(400)
-    execute("UPDATE dbo.item_types SET is_active = ? WHERE item_type_id = ?", (undo["is_active"], item_id))
+    execute(
+        "UPDATE dbo.item_types SET is_active = ? WHERE item_type_id = ?",
+        (undo["is_active"], item_id),
+    )
     session.pop("_inventory_status_undo", None)
     audit("item_type_status_undo", "item_type", str(item_id))
     flash("Inventory item status restored.", "ok")
@@ -353,7 +423,9 @@ def import_catalogue():
         if len(text.encode("utf-8")) > 1024 * 1024:
             raise ValueError("The CSV file must be 1 MB or smaller.")
         reader = csv.DictReader(io.StringIO(text))
-        if not reader.fieldnames or not {"name", "description"}.issubset({field.strip().lower() for field in reader.fieldnames}):
+        if not reader.fieldnames or not {"name", "description"}.issubset(
+            {field.strip().lower() for field in reader.fieldnames}
+        ):
             raise ValueError("The CSV must have name and description columns.")
         normalized_headers = {field.strip().lower(): field for field in reader.fieldnames}
         records = []
@@ -363,7 +435,9 @@ def import_catalogue():
             if not name:
                 continue
             if len(name) > 100 or len(description) > 500:
-                raise ValueError("Names must be 100 characters or fewer and descriptions 500 or fewer.")
+                raise ValueError(
+                    "Names must be 100 characters or fewer and descriptions 500 or fewer."
+                )
             records.append((name, description))
             if len(records) > 500:
                 raise ValueError("Import no more than 500 inventory items at once.")
@@ -376,17 +450,30 @@ def import_catalogue():
                 if key in seen:
                     continue
                 seen.add(key)
-                cursor.execute("SELECT item_type_id FROM dbo.item_types WHERE LOWER(name) = LOWER(?)", name)
+                cursor.execute(
+                    "SELECT item_type_id FROM dbo.item_types WHERE LOWER(name) = LOWER(?)", name
+                )
                 existing = cursor.fetchone()
                 if existing:
-                    cursor.execute("UPDATE dbo.item_types SET description = ?, is_active = 1 WHERE item_type_id = ?", description or None, existing[0])
+                    cursor.execute(
+                        "UPDATE dbo.item_types SET description = ?, is_active = 1 WHERE item_type_id = ?",
+                        description or None,
+                        existing[0],
+                    )
                 else:
-                    cursor.execute("INSERT INTO dbo.item_types (name, description) VALUES (?, ?)", name, description or None)
+                    cursor.execute(
+                        "INSERT INTO dbo.item_types (name, description) VALUES (?, ?)",
+                        name,
+                        description or None,
+                    )
     except (UnicodeDecodeError, csv.Error, ValueError) as exc:
         flash(str(exc) or "The CSV could not be read.", "bad")
         return redirect(url_for("inventory.overview", _anchor="catalogue"))
     except DB_INTEGRITY_ERROR_TYPES:
-        flash("The inventory import conflicted with an existing catalogue item; no changes were saved.", "bad")
+        flash(
+            "The inventory import conflicted with an existing catalogue item; no changes were saved.",
+            "bad",
+        )
         return redirect(url_for("inventory.overview", _anchor="catalogue"))
     audit("inventory_catalogue_imported", "item_type", f"{len(seen)} rows")
     flash(f"Imported or updated {len(seen)} inventory items.", "ok")

@@ -1,6 +1,8 @@
+from urllib.parse import urlsplit
+
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from app.routes.auth import _csrf_ok, roles_required
+from app.routes.auth import _csrf_ok, _safe_next, roles_required
 from app.services.maintenance_service import (
     STATUSES,
     get_tickets,
@@ -29,5 +31,8 @@ def set_status(ticket_id: int):
     if not update_ticket_status(ticket_id, status):
         abort(404)
     flash("Ticket updated.", "ok")
-    return redirect(request.form.get("back") if (request.form.get("back") or "").startswith("/maintenance")
-                    else url_for("maintenance.list_tickets"))
+    back = request.form.get("back", "")
+    safe_back = _safe_next(back)
+    if safe_back == back and urlsplit(back).path == url_for("maintenance.list_tickets"):
+        return redirect(safe_back)
+    return redirect(url_for("maintenance.list_tickets"))

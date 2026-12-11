@@ -7,7 +7,17 @@ import zipfile
 from urllib.parse import urlsplit, urlunsplit
 
 from PIL import Image, UnidentifiedImageError
-from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from werkzeug.exceptions import NotFound
 
 from app.db import query_all
@@ -77,6 +87,29 @@ def room_url(code: str) -> str:
     configured_base = os.getenv("APP_BASE_URL", "").strip()
     base = configured_base or request.host_url
     parts = urlsplit(base)
+    hostname = (parts.hostname or "").lower()
+    if (
+        parts.scheme.lower() not in {"http", "https"}
+        or not hostname
+        or parts.username
+        or parts.password
+    ):
+        abort(503, description="Set APP_BASE_URL to a valid HTTP or HTTPS address for QR codes.")
+    if not configured_base:
+        configured_hosts = {
+            value.strip().lower()
+            for value in os.getenv("APP_ALLOWED_HOSTS", "").split(",")
+            if value.strip()
+        }
+        try:
+            is_loopback = ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            is_loopback = hostname == "localhost"
+        if not is_loopback and parts.netloc.lower() not in configured_hosts:
+            abort(
+                400,
+                description="This host is not approved for room QR links. Set APP_BASE_URL or APP_ALLOWED_HOSTS.",
+            )
     if _is_local_host(parts.hostname or ""):
         address = _lan_ipv4()
         if not address:
@@ -115,32 +148,15 @@ def _qr_bytes(code: str, kind: str) -> bytes:
 
 def _qr_response(code: str, kind: str) -> Response:
     get_room(code)  # 404 for unknown rooms
-    resp = Response(_qr_bytes(code, kind), mimetype="image/svg+xml" if kind == "svg" else "image/png")
+    resp = Response(
+        _qr_bytes(code, kind), mimetype="image/svg+xml" if kind == "svg" else "image/png"
+    )
     resp.headers["Cache-Control"] = "private, max-age=300"
     if request.args.get("download"):
-        resp.headers["Content-Disposition"] = f'attachment; filename="room-{_safe_name(code)}-qr.{kind}"'
+        resp.headers["Content-Disposition"] = (
+            f'attachment; filename="room-{_safe_name(code)}-qr.{kind}"'
+        )
     return resp
-
-
-@rooms.route("/rooms")
-@roles_required("ADMIN")
-def list_rooms():
-    rows = query_all(
-        """
-        SELECT l.code, l.name, s.name AS section_name, f.level_name,
-               v.status, v.last_check_at,
-               (SELECT COUNT(*) FROM dbo.tickets t
-                 WHERE t.location_id = l.location_id AND t.status IN ('OPEN','IN_PROGRESS')) AS open_tickets
-        FROM dbo.locations l
-        JOIN dbo.floors f   ON f.floor_id = l.floor_id
-        JOIN dbo.sections s ON s.section_id = f.section_id
-        LEFT JOIN dbo.vw_location_status v ON v.location_id = l.location_id
-        ORDER BY s.sort_order, f.sort_order, l.code
-        """
-    )
-    for r in rows:
-        r["status"] = r["status"] or "ok"
-    return render_template("rooms.html", rooms=rows)
 
 
 @rooms.route("/room/<code>")

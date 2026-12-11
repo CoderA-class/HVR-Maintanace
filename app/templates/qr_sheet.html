@@ -2,14 +2,7 @@
 {% block title %}QR codes | HVR Maintenance{% endblock %}
 
 {% block page_head %}
-<style>
-@media print {
-    .sidebar, .topbar, .app-header, .no-print, .flashes { display: none !important; }
-    .shell-main { margin: 0; }
-    .qr-grid { gap: 8mm; }
-    .qr-tile { break-inside: avoid; border: 1px solid #000; }
-}
-</style>
+<link rel="stylesheet" href="{{ static_asset('css/qr-print.css') }}">
 {% endblock %}
 
 {% block page %}
@@ -23,7 +16,7 @@
     {% if rooms %}
     <div class="actions no-print">
         <a class="btn primary" href="{{ url_for('rooms.qr_zip') }}" download>Download all (ZIP of PNGs)</a>
-        <button type="button" class="btn" onclick="window.print()">Print all</button>
+        <button type="button" class="btn" data-print-page>Print all</button>
     </div>
 
     <div class="qr-grid">

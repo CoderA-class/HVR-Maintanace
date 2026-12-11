@@ -4,14 +4,14 @@
 {% block title %}Dashboard | HVR Maintenance{% endblock %}
 
 {% block page_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v=14) }}">
+<link rel="stylesheet" href="{{ static_asset('css/dashboard.css') }}">
 {% endblock %}
 
 {% block page %}
 <div class="page dashboard-page">
 <div class="dash"
-     data-svg-base="{{ url_for('static', filename='floorplans/') }}"
-     data-kitchen-svg-url="{{ url_for('static', filename='kitchen.svg', v=2) }}"
+     data-floorplan-urls='{{ floorplan_urls|tojson }}'
+     data-kitchen-svg-url="{{ static_asset('kitchen.svg') }}"
      data-floors='{{ floor_map|tojson }}'
      data-detail-url="{{ url_for('dashboard.room_detail', room='__ROOM__') }}"
      {% if session.get('role') == 'ADMIN' %}data-edit-room-url="{{ url_for('admin.edit_room', code='__ROOM__') }}"{% endif %}
@@ -37,7 +37,7 @@
             <strong>{{ stats.open_maintenance }}</strong><span>Active requests</span>
         </div>
         <div class="mobile-dashboard-stat">
-            <svg aria-hidden="true"><use href="#i-home"/></svg>
+            <svg aria-hidden="true"><use href="#i-bed"/></svg>
             <strong>{{ stats.active_rooms }}</strong><span>Rooms</span>
         </div>
     </section>
@@ -186,7 +186,7 @@
                         </button>
                         <button id="floor-tab-kitchen" type="button" role="tab" class="floorplan-area-tab"
                                 data-area="kitchen" aria-selected="false" aria-controls="plan" tabindex="-1">
-                            Kitchen
+                            <svg class="floorplan-area-tab-icon" aria-hidden="true"><use href="#i-chef-hat"/></svg>Kitchen
                         </button>
                     </div>
                     <label class="plan-floor-picker" data-school-controls for="school-floor-select">
@@ -230,12 +230,12 @@
         <div class="room-overview">
             <div class="room-details">
                 <section class="detail-section">
-                    <h3>Maintenance</h3>
-                    <div id="tab-tickets" class="detail-content"></div>
-                </section>
-                <section class="detail-section">
                     <h3>Inventory &amp; condition</h3>
                     <div id="tab-inventory" class="detail-content"></div>
+                </section>
+                <section class="detail-section">
+                    <h3>Maintenance</h3>
+                    <div id="tab-tickets" class="detail-content"></div>
                 </section>
                 <section class="detail-section">
                     <h3>Inspection</h3>
@@ -300,5 +300,5 @@
 </div>
 </div>
 
-<script src="{{ url_for('static', filename='JS/dashboard.js', v=13) }}"></script>
+<script src="{{ static_asset('JS/dashboard.js') }}"></script>
 {% endblock %}
