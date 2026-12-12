@@ -68,6 +68,21 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.assertNotIn("!storage", submit_online)
         self.assertIn("if (!userId) return;", initialize)
 
+    def test_form_serializers_omit_empty_photo_input_placeholders(self):
+        service_worker = (PROJECT_ROOT / "public" / "service-worker.js").read_text(
+            encoding="utf-8"
+        )
+        foreground_serializer = self.offline_script.split(
+            "function formDataFromEntries(entries)", 1
+        )[1].split("function uploadCheckPhoto", 1)[0]
+        worker_serializer = service_worker.split("function makeFormData(entries)", 1)[
+            1
+        ].split("function successPath", 1)[0]
+
+        for serializer in (foreground_serializer, worker_serializer):
+            self.assertIn("entry.value.size === 0", serializer)
+            self.assertIn("check_images_camera", serializer)
+
     def test_submitted_check_draft_is_not_recreated_during_navigation(self):
         submit_online = self.offline_script.split("async function submitOnline()", 1)[
             1

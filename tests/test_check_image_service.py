@@ -137,9 +137,18 @@ class CheckImageServiceTests(unittest.TestCase):
     def test_empty_photo_selection_is_valid(self):
         self.assertEqual(prepare_check_images([]), [])
 
+    def test_empty_file_input_placeholder_is_not_treated_as_a_photo(self):
+        self.assertEqual(prepare_check_images([upload(b"", "upload")]), [])
+        source = io.BytesIO()
+        Image.new("RGB", (20, 10), color="teal").save(source, format="PNG")
+        prepared = prepare_check_images([upload(b"", "upload"), upload(source.getvalue())])
+        self.assertEqual(len(prepared), 1)
+
     def test_prepare_images_rejects_too_many_and_oversized_uploads(self):
+        source = io.BytesIO()
+        Image.new("RGB", (20, 10), color="teal").save(source, format="PNG")
         with self.assertRaises(CheckImageValidationError):
-            prepare_check_images([upload(b"x") for _ in range(5)])
+            prepare_check_images([upload(source.getvalue()) for _ in range(5)])
         with self.assertRaises(CheckImageValidationError):
             prepare_check_images([upload(b"x" * (MAX_IMAGE_BYTES + 1))])
 

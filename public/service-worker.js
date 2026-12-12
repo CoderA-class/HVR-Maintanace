@@ -87,7 +87,11 @@ self.addEventListener('fetch', event => {
 
 function makeFormData(entries) {
     const formData = new FormData();
+    const imageNames = new Set(['check_images', 'check_images_camera']);
     entries.forEach(entry => {
+        if (imageNames.has(entry.name) && entry.value instanceof Blob && entry.value.size === 0) {
+            return;
+        }
         if (entry.value instanceof Blob) {
             formData.append(entry.name, entry.value, entry.filename || 'upload');
         } else {

@@ -67,17 +67,19 @@ class PreparedCheckImage:
 
 def prepare_check_images(files: list[FileStorage]) -> list[PreparedCheckImage]:
     selected = [upload for upload in files if upload and upload.filename]
-    if len(selected) > MAX_CHECK_IMAGES:
-        raise CheckImageValidationError(
-            f"Attach no more than {MAX_CHECK_IMAGES} images to one check."
-        )
 
     images = []
     for upload in selected:
         name = secure_filename(Path(upload.filename).name)[:255] or "photo"
         data = upload.stream.read(MAX_IMAGE_BYTES + 1)
+        if not data:
+            continue
         if len(data) > MAX_IMAGE_BYTES:
             raise CheckImageValidationError("Each image must be 5 MB or smaller.")
+        if len(images) >= MAX_CHECK_IMAGES:
+            raise CheckImageValidationError(
+                f"Attach no more than {MAX_CHECK_IMAGES} images to one check."
+            )
         try:
             with Image.open(io.BytesIO(data)) as source:
                 if source.format not in ALLOWED_IMAGE_FORMATS:
