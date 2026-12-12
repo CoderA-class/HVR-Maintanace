@@ -166,6 +166,10 @@
             if (firstMissing) {
                 event.preventDefault();
                 firstMissing.focus();
+                window.HVRToast?.(
+                    form.dataset.missingSignatureMessage || 'Please draw both required signatures before submitting.',
+                    'warning'
+                );
             }
         });
 

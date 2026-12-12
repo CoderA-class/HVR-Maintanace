@@ -737,10 +737,13 @@ stroke-linejoin: round;
     border-radius: 7px;
     background: #f8fafc;
 }
+.check-session-item[hidden] { display: none !important; }
+.check-session-toggle[hidden] { display: none !important; }
 .check-session-item > div { min-width: 0; }
 .check-session-item strong { display: block; color: #17364b; font-size: 13px; overflow-wrap: anywhere; }
 .check-session-item p { margin: 4px 0 0; color: #65768a; font-size: 12px; line-height: 1.45; overflow-wrap: break-word; }
 .draft-resume { justify-self: end; white-space: nowrap; }
+.check-session-toggle { justify-self: start; }
 @media (max-width: 900px) {
     .plan-controls { width: 100%; justify-content: space-between; }
 }

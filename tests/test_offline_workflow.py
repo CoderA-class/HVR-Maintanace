@@ -1,0 +1,61 @@
+import unittest
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).parents[1]
+
+
+class OfflineWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.offline_script = (
+            PROJECT_ROOT / "public" / "static" / "JS" / "offline.js"
+        ).read_text(encoding="utf-8")
+        cls.dashboard_template = (
+            PROJECT_ROOT / "app" / "templates" / "dashboard.html"
+        ).read_text(encoding="utf-8")
+
+    def test_rejected_check_keeps_form_open_and_shows_server_validation(self):
+        submit_online = self.offline_script.split("async function submitOnline()", 1)[
+            1
+        ].split("async function enqueueSubmission()", 1)[0]
+
+        self.assertIn("showSubmissionError", submit_online)
+        self.assertIn("await response.text()", self.offline_script)
+        self.assertNotIn("searchParams.set('resume'", submit_online)
+
+    def test_empty_check_drafts_are_not_saved_or_shown_as_work_in_progress(self):
+        save_draft = self.offline_script.split("async function saveDraft", 1)[1].split(
+            "function queueDraftSave", 1
+        )[0]
+        refresh_dashboard = self.offline_script.split("async function refreshDashboard", 1)[
+            1
+        ].split("function makeResumeUrl", 1)[0]
+
+        self.assertIn("if (!meaningful(entries))", save_draft)
+        self.assertIn("storage.remove('drafts', activeDraftId)", save_draft)
+        self.assertIn("meaningful(draft.fields)", refresh_dashboard)
+
+    def test_work_in_progress_list_starts_collapsed_and_can_expand(self):
+        self.assertIn('id="check-session-toggle"', self.dashboard_template)
+        self.assertIn('aria-controls="check-session-list"', self.dashboard_template)
+        self.assertIn("sessionsExpanded", self.offline_script)
+        self.assertIn("row.hidden = !sessionsExpanded", self.offline_script)
+        self.assertIn("sessionToggle.hidden = drafts.length <= 1", self.offline_script)
+
+    def test_check_navigation_waits_for_draft_save_and_signature_rejection_is_explained(self):
+        check_template = (PROJECT_ROOT / "app" / "templates" / "check_form.html").read_text(
+            encoding="utf-8"
+        )
+        signature_script = (
+            PROJECT_ROOT / "public" / "static" / "JS" / "signature_pad.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("data-save-draft-before-navigation", check_template)
+        self.assertIn("saveDraft()", self.offline_script)
+        self.assertIn("data-missing-signature-message", check_template)
+        self.assertIn("window.HVRToast", signature_script)
+
+
+if __name__ == "__main__":
+    unittest.main()

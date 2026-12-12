@@ -5,6 +5,7 @@
     const statusNotice = document.getElementById('offline-sync-status');
     const sessionNotice = document.getElementById('check-session-notices');
     const sessionList = document.getElementById('check-session-list');
+    const sessionToggle = document.getElementById('check-session-toggle');
     const form = document.querySelector('form[data-offline-form]');
     const recordStatus = form?.querySelector('[data-record-sync-status]');
     const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -14,6 +15,8 @@
     ]);
     let activeDraftId = null;
     let savingTimer = null;
+    let draftSaveQueue = Promise.resolve();
+    let sessionsExpanded = false;
     let syncing = false;
     let registration = null;
     let restoring = false;
@@ -52,6 +55,34 @@
         console.error('Offline data could not be saved.', error);
         setNotice('Offline saving is unavailable. Keep this page open and reconnect before leaving.');
         notifyToast('Offline data could not be saved. Keep this page open and reconnect before leaving.', 'error');
+    }
+
+    function showSubmissionError(message) {
+        if (!form) return;
+        let error = form.parentElement.querySelector('[data-submit-error]');
+        if (!error) {
+            error = document.createElement('p');
+            error.className = 'form-error';
+            error.setAttribute('role', 'alert');
+            error.dataset.submitError = 'true';
+            form.before(error);
+        }
+        error.textContent = message;
+        error.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        error.focus({ preventScroll: true });
+    }
+
+    async function rejectedSubmissionMessage(response) {
+        try {
+            const html = await response.text();
+            const documentFromResponse = new DOMParser().parseFromString(html, 'text/html');
+            const message = documentFromResponse.querySelector('.form-error[role="alert"]')
+                ?.textContent.trim();
+            if (message) return message;
+        } catch (error) {
+            console.warn('The server rejection message could not be read.', error);
+        }
+        return `The server could not accept this check (${response.status}). Your answers are still on this page.`;
     }
 
     function serializeForm(target) {
@@ -174,7 +205,8 @@
     }
 
     function meaningful(entries) {
-        return entries.some(entry => {
+        return Array.isArray(entries) && entries.some(entry => {
+            if (!entry || typeof entry.name !== 'string') return false;
             if (excludedDraftFields.has(entry.name) || entry.name === 'type') return false;
             if (entry.value instanceof Blob) return entry.value.size > 0;
             return String(entry.value).trim() !== '';
@@ -187,32 +219,34 @@
             storage.all('drafts'),
             storage.all('outbox'),
         ]);
-        const outboxById = new Map(
-            allOutbox
-                .filter(item => String(item.userId) === String(userId))
-                .map(item => [item.id, item])
-        );
-        const outboxIds = new Set(allOutbox.map(item => item.id));
+        const userOutbox = allOutbox.filter(item => String(item.userId) === String(userId));
+        const outboxById = new Map(userOutbox.map(item => [item.id, item]));
+        const outboxIds = new Set(userOutbox.map(item => item.id));
         const now = Date.now();
-        const expiredDrafts = allDrafts.filter(draft =>
+        const userDrafts = allDrafts.filter(draft =>
             String(draft.userId) === String(userId)
-                && now - draft.updatedAt > 30 * 24 * 60 * 60 * 1000
-                && !outboxIds.has(draft.id)
-        );
-        await Promise.all(expiredDrafts.map(draft => storage.remove('drafts', draft.id)));
-        const expiredIds = new Set(expiredDrafts.map(draft => draft.id));
-        const drafts = allDrafts
-            .filter(draft => String(draft.userId) === String(userId)
                 && draft.kind === 'check'
-                && !expiredIds.has(draft.id))
+        );
+        const discardedDrafts = allDrafts.filter(draft =>
+            String(draft.userId) === String(userId)
+                && !outboxIds.has(draft.id)
+                && (now - draft.updatedAt > 30 * 24 * 60 * 60 * 1000
+                    || (draft.kind === 'check' && !meaningful(draft.fields)))
+        );
+        await Promise.all(discardedDrafts.map(draft => storage.remove('drafts', draft.id)));
+        const discardedIds = new Set(discardedDrafts.map(draft => draft.id));
+        const drafts = userDrafts
+            .filter(draft => !discardedIds.has(draft.id))
             .sort((left, right) => right.updatedAt - left.updatedAt);
 
         if (sessionNotice && sessionList) {
             sessionList.replaceChildren();
-            drafts.forEach(draft => {
+            if (drafts.length <= 1) sessionsExpanded = false;
+            drafts.forEach((draft, index) => {
                 const pending = outboxById.get(draft.id);
                 const row = document.createElement('article');
                 row.className = 'check-session-item';
+                row.hidden = !sessionsExpanded && index > 0;
                 const detail = document.createElement('div');
                 const title = document.createElement('strong');
                 title.textContent = `${draft.label} · Room ${draft.room}`;
@@ -236,9 +270,15 @@
                 sessionList.append(row);
             });
             sessionNotice.hidden = drafts.length === 0;
+            if (sessionToggle) {
+                sessionToggle.hidden = drafts.length <= 1;
+                sessionToggle.setAttribute('aria-expanded', String(sessionsExpanded));
+                sessionToggle.textContent = sessionsExpanded
+                    ? sessionToggle.dataset.showLess
+                    : `${sessionToggle.dataset.showMore} (${drafts.length - 1})`;
+            }
         }
 
-        const userOutbox = allOutbox.filter(item => String(item.userId) === String(userId));
         if (recordStatus && activeDraftId) {
             const current = outboxById.get(activeDraftId);
             if (current?.state === 'needs-review') setRecordStatus('review', 'Needs review');
@@ -280,7 +320,7 @@
         if (queued && String(queued.userId) === String(userId)) await storage.remove('outbox', id);
     }
 
-    async function saveDraft() {
+    async function saveDraftNow() {
         if (!form || !storage || !activeDraftId || restoring || stopping) return;
         let entries = serializeForm(form).filter(entry => !excludedDraftFields.has(entry.name));
         const existing = await storage.get('drafts', activeDraftId);
@@ -297,8 +337,14 @@
                 entry.name === name && entry.value instanceof Blob && entry.value.size > 0
             ));
         });
-        if (!meaningful(entries) && form.dataset.offlineForm !== 'check') {
+        if (!meaningful(entries)) {
+            const queued = await storage.get('outbox', activeDraftId);
+            if (queued) {
+                if (recordStatus || sessionList) await refreshDashboard();
+                return;
+            }
             await storage.remove('drafts', activeDraftId);
+            setRecordStatus('draft', 'Not saved yet');
             if (sessionList) await refreshDashboard();
             return;
         }
@@ -320,6 +366,12 @@
         setRecordStatus('saved', 'Saved on this device');
         if (!existing) notifyToast('Draft saved on this device.', 'success');
         if (sessionList) await refreshDashboard();
+    }
+
+    function saveDraft() {
+        const pending = draftSaveQueue.then(saveDraftNow);
+        draftSaveQueue = pending.catch(() => {});
+        return pending;
     }
 
     function queueDraftSave() {
@@ -444,9 +496,32 @@
 
         form.addEventListener('input', queueDraftSave);
         form.addEventListener('change', () => {
+            form.parentElement.querySelector('[data-submit-error]')?.remove();
             clearTimeout(savingTimer);
             saveDraft().catch(showStorageError);
         });
+        form.addEventListener('input', () => {
+            form.parentElement.querySelector('[data-submit-error]')?.remove();
+        });
+        form.closest('.check-form-page')?.querySelectorAll('[data-save-draft-before-navigation]')
+            .forEach(link => {
+                link.addEventListener('click', event => {
+                    if (event.defaultPrevented || event.button !== 0
+                        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+                        || link.target || link.hasAttribute('download')) return;
+                    const target = new URL(link.href, location.href);
+                    if (target.origin !== location.origin) return;
+                    event.preventDefault();
+                    link.setAttribute('aria-disabled', 'true');
+                    clearTimeout(savingTimer);
+                    saveDraft()
+                        .then(() => location.assign(link.href))
+                        .catch(error => {
+                            link.removeAttribute('aria-disabled');
+                            showStorageError(error);
+                        });
+                });
+            });
         form.addEventListener('submit', event => {
             if (stopping) {
                 event.preventDefault();
@@ -516,17 +591,14 @@
                 return;
             }
             if (response.status === 400) {
-                const url = new URL(form.dataset.offlineUrl || location.pathname, location.origin);
-                url.searchParams.set('resume', activeDraftId);
-                url.searchParams.set('review', '1');
-                location.assign(url.href);
+                showSubmissionError(await rejectedSubmissionMessage(response));
                 return;
             }
             if (response.status >= 500) {
                 await enqueueSubmission();
                 return;
             }
-            setNotice(`The server could not accept this record (${response.status}). Your draft is still saved here.`);
+            showSubmissionError(await rejectedSubmissionMessage(response));
         } catch (error) {
             console.warn('Submission could not reach the server; saving it for sync.', error);
             await enqueueSubmission();
@@ -722,6 +794,11 @@
             showStorageError(error);
         }
     }
+
+    sessionToggle?.addEventListener('click', () => {
+        sessionsExpanded = !sessionsExpanded;
+        refreshDashboard().catch(showStorageError);
+    });
 
     window.addEventListener('offline', () => refreshDashboard().catch(showStorageError));
     document.querySelectorAll('form[data-offline-logout]').forEach(logoutForm => {

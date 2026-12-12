@@ -3,7 +3,7 @@
 
 {% block page %}
 <div class="page check-form-page">
-    <p class="crumbs"><a class="back-link" href="{{ url_for('dashboard.index', room=room.code) }}"><svg aria-hidden="true"><use href="#i-back"/></svg>{{ _('Back to room') }}</a></p>
+    <p class="crumbs"><a class="back-link" href="{{ url_for('dashboard.index', room=room.code) }}" data-save-draft-before-navigation><svg aria-hidden="true"><use href="#i-back"/></svg>{{ _('Back to room') }}</a></p>
     <header class="page-heading">
         <h1>{{ _(label) }}: {{ room.name or (_('Room') ~ ' ' ~ room.code) }}</h1>
         <p class="muted">{{ room.section_name }} &middot; {{ room.level_name }} &middot; {{ _('Period') }} {{ period.label }}, {{ _('due by') }} {{ period.due }}
@@ -11,10 +11,10 @@
     </header>
 
     <div class="seg" role="group" aria-label="{{ _('Form type') }}">
-        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='condition') }}" {% if kind == 'CONDITION' %}aria-pressed="true"{% endif %}>
+        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='condition') }}" data-save-draft-before-navigation {% if kind == 'CONDITION' %}aria-pressed="true"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4" /></svg>{{ _('Condition check') }}
         </a>
-        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='inspection') }}" {% if kind == 'INSPECTION' %}aria-pressed="true"{% endif %}>
+        <a class="seg-btn" href="{{ url_for('checks.check_form', code=room.code, type='inspection') }}" data-save-draft-before-navigation {% if kind == 'INSPECTION' %}aria-pressed="true"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 11 13 15 9M5 4h14v17H5zM9 4V2h6v2" /></svg>{{ _('Inspection') }}
         </a>
     </div>
@@ -27,6 +27,7 @@
     <form method="post" enctype="multipart/form-data"
           action="{{ url_for('checks.check_form', code=room.code, type=kind_key) }}"
           class="stack check-form" data-signature-form data-offline-form="check"
+          data-missing-signature-message="{{ _('Please draw both required signatures before submitting.') }}"
           data-offline-url="{{ url_for('checks.check_form', code=room.code, type=kind_key) }}"
           data-offline-room="{{ room.code }}" data-offline-check-type="{{ kind_key }}"
           data-offline-label="{{ label }}">
@@ -232,7 +233,7 @@
                 <button type="submit" class="btn primary success">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>{{ _('Save') }} {{ _('Condition check') if kind == 'CONDITION' else _('Inspection') }}
                 </button>
-                <a class="btn" href="{{ url_for('dashboard.index', room=room.code) }}">
+                <a class="btn" href="{{ url_for('dashboard.index', room=room.code) }}" data-save-draft-before-navigation>
                     <svg aria-hidden="true"><use href="#i-back"/></svg>{{ _('Leave (draft is saved)') }}
                 </a>
                 <button type="button" class="btn danger" data-stop-check hidden
