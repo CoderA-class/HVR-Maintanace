@@ -537,9 +537,12 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("fill: none;", dashboard_css)
         self.assertIn("stroke: currentColor;", dashboard_css)
 
-    def test_mobile_dashboard_hides_view_switch_status_cues_and_zoom(self):
+    def test_dashboard_removes_view_switch_status_cues_and_zoom(self):
         project_root = Path(__file__).parents[1]
         mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
+            encoding="utf-8"
+        )
+        dashboard_styles = (project_root / "public" / "static" / "css" / "dashboard.css").read_text(
             encoding="utf-8"
         )
         dashboard_script = (project_root / "public" / "static" / "JS" / "dashboard.js").read_text(
@@ -548,14 +551,30 @@ class MobileRoomActionTests(unittest.TestCase):
         dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
             encoding="utf-8"
         )
+        bundle_response = self.client.get("/assets/app.bundle.css")
+        bundle_css = bundle_response.get_data(as_text=True)
 
-        self.assertIn(".plan-view-toggle { display: none !important; }", mobile_styles)
-        self.assertIn(".room-status-legend, #status-warning", mobile_styles)
+        self.assertEqual(bundle_response.status_code, 200)
+        self.assertIn('grid-template-areas: "plan summary";', bundle_css)
+        self.assertIn("minmax(290px, .72fr)", bundle_css)
+        self.assertIn("fill: #dce5ed;", bundle_css)
+        self.assertNotIn('id="plan-map-toggle"', dashboard_template)
+        self.assertNotIn('id="plan-list-toggle"', dashboard_template)
+        self.assertNotIn('class="room-status-legend"', dashboard_template)
+        self.assertNotIn('id="status-warning"', dashboard_template)
+        self.assertIn('class="room-search-input-wrap"', dashboard_template)
+        self.assertIn('grid-template-areas: "plan summary";', mobile_styles)
+        self.assertIn(".fp-room path {", dashboard_styles)
+        self.assertIn("fill: #dce5ed;", dashboard_styles)
+        self.assertNotIn('grid-template-areas: "summary plan";', mobile_styles)
         self.assertIn("#room-modal #modal-badge", mobile_styles)
-        self.assertIn(".dash .plan .fp-room path", mobile_styles)
         self.assertNotIn("plan-view-controls", dashboard_template)
         self.assertNotIn('id="plan-zoom-in"', dashboard_template)
         self.assertNotIn('id="plan-zoom-reset"', dashboard_template)
+        self.assertNotIn("plan-list-toggle", dashboard_script)
+        self.assertNotIn("plan-map-toggle", dashboard_script)
+        self.assertNotIn("buildRoomList", dashboard_script)
+        self.assertNotIn("g.dataset.status =", dashboard_script)
         self.assertNotIn("zoomLevel", dashboard_script)
         self.assertNotIn("touchGesture", dashboard_script)
 
@@ -661,7 +680,11 @@ class MobileRoomActionTests(unittest.TestCase):
         )
         self.assertNotIn('class="dash-bar"', markup)
         self.assertNotIn('class="legend"', markup)
-        self.assertIn('id="status-warning"', markup)
+        self.assertNotIn('id="status-warning"', markup)
+        self.assertNotIn('class="room-status-legend"', markup)
+        self.assertNotIn('id="plan-map-toggle"', markup)
+        self.assertNotIn('id="plan-list-toggle"', markup)
+        self.assertIn('class="room-search-input-wrap"', markup)
         self.assertIn('id="check-session-notices"', markup)
         self.assertIn("checks-chart-bar inspection", markup)
 

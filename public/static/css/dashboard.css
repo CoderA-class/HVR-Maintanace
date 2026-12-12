@@ -400,6 +400,7 @@ main { height: auto; }
 }
 .fp-area path { fill: #e6edf3; stroke: #9eafbf; stroke-width: 1.6; }
 .fp-room path {
+    fill: #dce5ed;
     stroke: #fff;
     stroke-width: 3;
     filter: drop-shadow(0 1px 1px rgba(37, 54, 76, .16));
@@ -505,7 +506,7 @@ main { height: auto; }
 .dash-workspace {
     display: grid;
     flex: 1 1 auto;
-    grid-template-columns: minmax(0, 1.35fr) minmax(270px, .65fr);
+    grid-template-columns: minmax(0, 1.8fr) minmax(290px, .72fr);
     grid-template-areas: "plan summary";
     min-height: 0;
     gap: 12px;

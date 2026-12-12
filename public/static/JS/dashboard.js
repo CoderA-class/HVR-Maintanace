@@ -2,15 +2,11 @@
     const dash = document.querySelector('.dash');
     const plan = document.getElementById('plan');
     const modal = document.getElementById('room-modal');
-    const warning = document.getElementById('status-warning');
     const floorplanUrls = JSON.parse(dash.dataset.floorplanUrls || '{}');
     const kitchenSvgUrl = dash.dataset.kitchenSvgUrl;
     const editRoomUrl = dash.dataset.editRoomUrl || '';
     const floorSelect = document.getElementById('school-floor-select');
     const areaTabs = [...document.querySelectorAll('[data-area]')];
-    const listToggle = document.getElementById('plan-list-toggle');
-    const mapToggle = document.getElementById('plan-map-toggle');
-    const roomList = document.getElementById('plan-room-list');
     const roomSearch = document.getElementById('room-search-form');
     const roomSearchInput = document.getElementById('room-search-input');
     const roomSearchStatus = document.getElementById('room-search-status');
@@ -22,7 +18,6 @@
     };
     let statuses = {};
     let statusFailed = false;
-    let activeView = 'map';
     let statusTimer;
     const svgCache = {};
     let hoverTimer;
@@ -142,11 +137,6 @@
 
     async function render() {
         syncControls();
-        plan.hidden = activeView !== 'map';
-        roomList.hidden = activeView !== 'list';
-        mapToggle.setAttribute('aria-pressed', String(activeView === 'map'));
-        listToggle.setAttribute('aria-pressed', String(activeView === 'list'));
-        if (activeView === 'list') return;
         showPlanSkeleton();
         const key = floorKey();
         if (!key) {
@@ -165,9 +155,9 @@
             window.HVRToast?.('This floorplan could not be loaded. Reconnect and try again.', 'error');
             return;
         }
-        applyStatuses();
         if (hoverEdit && !plan.contains(hoverEdit)) plan.append(hoverEdit);
         plan.querySelectorAll('.fp-room').forEach(g => {
+            g.setAttribute('aria-label', g.dataset.name || `Room ${g.dataset.room}`);
             g.addEventListener('click', () => openRoom(g.dataset.room));
             if (hoverEdit) {
                 g.addEventListener('pointerenter', () => showRoomEdit(g));
@@ -196,96 +186,6 @@
     // then show everything as unknown (grey) rather than falsely green.
     const fallbackStatus = () => (statusFailed ? 'stale' : 'ok');
 
-    function applyStatuses() {
-        warning.hidden = !statusFailed;
-        plan.querySelectorAll('.fp-room').forEach(g => {
-            const s = statuses[g.dataset.room] || fallbackStatus();
-            g.dataset.status = s;
-            const name = g.dataset.name || `Room ${g.dataset.room}`;
-            g.setAttribute('aria-label', `${name}, ${LABELS[s] || s}`);
-        });
-        roomList.querySelectorAll('[data-room]').forEach(button => {
-            const status = statuses[button.dataset.room] || fallbackStatus();
-            button.dataset.status = status;
-            const badge = button.querySelector('.room-list-status');
-            if (badge) badge.textContent = LABELS[status] || status;
-        });
-    }
-
-    async function buildRoomList() {
-        const fragment = document.createDocumentFragment();
-        const parser = new DOMParser();
-        for (const [floor, key] of Object.entries(floorMap)) {
-            const section = document.createElement('section');
-            section.className = 'room-list-floor';
-            const heading = document.createElement('h3');
-            heading.textContent = floorSelect.querySelector(`option[value="${CSS.escape(floor)}"]`)?.textContent.trim() || floor;
-            section.append(heading);
-            const rooms = document.createElement('div');
-            rooms.className = 'room-list-items';
-            const svg = parser.parseFromString(await loadSvg(key), 'image/svg+xml');
-            svg.querySelectorAll('.fp-room[data-room]').forEach(group => {
-                const code = group.dataset.room;
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'room-list-item';
-                button.dataset.room = code;
-                button.dataset.status = statuses[code] || fallbackStatus();
-                const cue = document.createElement('span');
-                cue.className = 'room-list-cue';
-                cue.setAttribute('aria-hidden', 'true');
-                const name = document.createElement('span');
-                name.className = 'room-list-name';
-                name.textContent = group.dataset.name ? `${code} · ${group.dataset.name}` : `Room ${code}`;
-                const badge = document.createElement('span');
-                badge.className = 'room-list-status';
-                badge.textContent = LABELS[button.dataset.status] || button.dataset.status;
-                button.append(cue, name, badge);
-                button.addEventListener('click', () => {
-                    state.area = 'school';
-                    state.floor = floor;
-                    activeView = 'map';
-                    render().then(() => openRoom(code));
-                });
-                rooms.append(button);
-            });
-            section.append(rooms);
-            fragment.append(section);
-        }
-        const kitchen = document.createElement('section');
-        kitchen.className = 'room-list-floor';
-        const kitchenHeading = document.createElement('h3');
-        kitchenHeading.textContent = 'Kitchen';
-        const kitchenButton = document.createElement('button');
-        kitchenButton.type = 'button';
-        kitchenButton.className = 'room-list-item';
-        kitchenButton.dataset.room = 'KITCHEN';
-        kitchenButton.dataset.status = statuses.KITCHEN || fallbackStatus();
-        kitchenButton.innerHTML = '<span class="room-list-cue" aria-hidden="true"></span><span class="room-list-name">Kitchen</span><span class="room-list-status"></span>';
-        kitchenButton.querySelector('.room-list-status').textContent = LABELS[kitchenButton.dataset.status] || kitchenButton.dataset.status;
-        kitchenButton.addEventListener('click', () => {
-            state.area = 'kitchen';
-            activeView = 'map';
-            render().then(() => openRoom('KITCHEN'));
-        });
-        kitchen.append(kitchenHeading, kitchenButton);
-        fragment.append(kitchen);
-        roomList.replaceChildren(fragment);
-    }
-
-    async function showRoomList() {
-        activeView = 'list';
-        if (!roomList.dataset.loaded) {
-            try {
-                await buildRoomList();
-                roomList.dataset.loaded = 'true';
-            } catch {
-                roomList.replaceChildren(createEmptyState('Room list unavailable', 'Reconnect and try again.'));
-            }
-        }
-        render();
-    }
-
     async function findRoom(event) {
         event.preventDefault();
         const query = roomSearchInput.value.trim().toLocaleLowerCase();
@@ -295,7 +195,6 @@
         }
         if ('kitchen'.includes(query)) {
             state.area = 'kitchen';
-            activeView = 'map';
             await render();
             openRoom('KITCHEN');
             roomSearchStatus.textContent = 'Kitchen opened.';
@@ -312,7 +211,6 @@
                 if (!group) continue;
                 state.area = 'school';
                 state.floor = floor;
-                activeView = 'map';
                 await render();
                 const target = [...plan.querySelectorAll('.fp-room')].find(item => item.dataset.room === group.dataset.room);
                 target?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
@@ -324,8 +222,6 @@
         roomSearchStatus.textContent = 'No matching room was found.';
     }
 
-    listToggle.addEventListener('click', showRoomList);
-    mapToggle.addEventListener('click', () => { activeView = 'map'; render(); });
     roomSearch.addEventListener('submit', findRoom);
 
     const BADGE_STATES = {
@@ -360,7 +256,6 @@
             statusFailed = true;
             if (firstFailure) window.HVRToast?.('Room statuses could not be refreshed. Try again when the connection is available.', 'warning');
         }
-        applyStatuses();
     }
 
     window.loadStatuses = loadStatuses;
@@ -410,7 +305,6 @@
     });
 
     // ---- modal --------------------------------------------------------
-    const LABELS = { ok: 'OK', warn: 'Attention', bad: 'Urgent', stale: 'Check overdue' };
     const RESULT = { PASS: 'Pass', FAIL: 'Fail', NA: 'N/A' };
     const TICKET = { OPEN: 'Open', IN_PROGRESS: 'In progress', DONE: 'Done' };
 

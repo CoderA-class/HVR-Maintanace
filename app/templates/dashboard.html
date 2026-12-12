@@ -38,8 +38,6 @@
         </div>
     </section>
 
-    <span id="status-warning" class="warn-chip" role="status" hidden>{{ _('Room status unavailable') }}</span>
-
     <section id="check-session-notices" class="check-session-notices" aria-label="{{ _('Checks in progress') }}" hidden>
         <div class="check-session-heading">
             <span class="check-session-icon"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
@@ -200,27 +198,21 @@
                             {% endfor %}
                         </select>
                     </label>
-                    <div class="plan-view-toggle" role="group" aria-label="{{ _('Room display') }}">
-                        <button type="button" class="btn small" id="plan-map-toggle" aria-pressed="true">{{ _('Map') }}</button>
-                        <button type="button" class="btn small" id="plan-list-toggle" aria-pressed="false">{{ _('Room list') }}</button>
-                    </div>
                 </div>
             </div>
             <form id="room-search-form" class="room-search" role="search">
                 <label for="room-search-input">{{ _('Find a room') }}</label>
-                <input id="room-search-input" type="search" maxlength="80" placeholder="{{ _('Room number or name') }}">
-                <button type="submit" class="btn">{{ _('Find') }}</button>
+                <div class="room-search-input-wrap">
+                    <svg aria-hidden="true"><use href="#i-search"/></svg>
+                    <input id="room-search-input" type="search" maxlength="80" placeholder="{{ _('Room number or name') }}">
+                </div>
+                <button type="submit" class="btn room-search-submit">
+                    <svg aria-hidden="true"><use href="#i-search"/></svg><span>{{ _('Find') }}</span>
+                </button>
                 <span id="room-search-status" role="status" aria-live="polite"></span>
             </form>
-            <ul class="room-status-legend" aria-label="{{ _('Room status legend') }}">
-                <li><span class="legend-cue status-ok" aria-hidden="true">✓</span> {{ _('OK') }}</li>
-                <li><span class="legend-cue status-warn" aria-hidden="true">!</span> {{ _('Attention') }}</li>
-                <li><span class="legend-cue status-bad" aria-hidden="true">×</span> {{ _('Urgent') }}</li>
-                <li><span class="legend-cue status-stale" aria-hidden="true">◷</span> {{ _('Overdue') }}</li>
-            </ul>
             <div id="plan" class="plan" role="tabpanel" aria-labelledby="floor-tab-school"
                  aria-live="polite" tabindex="0"><div class="skeleton skeleton-floorplan" role="status" aria-label="{{ _('Loading floorplan') }}"></div></div>
-            <div id="plan-room-list" class="plan-room-list" aria-label="{{ _('Rooms grouped by floor') }}" hidden></div>
         </section>
     </div>
 
