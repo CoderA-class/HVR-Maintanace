@@ -45,6 +45,31 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.assertIn("storage.get('drafts', activeDraftId)", initialize_form)
         self.assertNotIn("currentUrl.searchParams.delete('resume')", initialize_form)
 
+    def test_submitted_check_draft_is_not_recreated_during_navigation(self):
+        submit_online = self.offline_script.split("async function submitOnline()", 1)[
+            1
+        ].split("async function enqueueSubmission()", 1)[0]
+        process_outbox = self.offline_script.split("async function processOutbox()", 1)[
+            1
+        ].split("async function registerBackgroundSync()", 1)[0]
+        pagehide = self.offline_script.split("window.addEventListener('pagehide'", 1)[1].split(
+            "async function submitOnline()", 1
+        )[0]
+        service_worker_message = self.offline_script.split(
+            "navigator.serviceWorker.addEventListener('message'", 1
+        )[1].split("await registerBackgroundSync()", 1)[0]
+        complete_submission = self.offline_script.split(
+            "async function completeSubmission(id)", 1
+        )[1].split("async function saveDraftNow()", 1)[0]
+
+        self.assertIn("submissionCompleted = true", complete_submission)
+        self.assertIn("await completeSubmission(activeDraftId)", submit_online)
+        self.assertIn("await completeSubmission(item.id)", process_outbox)
+        self.assertIn("if (!submissionCompleted) saveDraft().catch(showStorageError)", pagehide)
+        self.assertIn("completeSubmission(message.id)", service_worker_message)
+        self.assertIn("if (message.type === 'OUTBOX_SYNCED')", service_worker_message)
+        self.assertIn("refreshDashboard().catch(showStorageError)", service_worker_message)
+
     def test_work_in_progress_list_starts_collapsed_and_can_expand(self):
         self.assertIn('id="check-session-toggle"', self.dashboard_template)
         self.assertIn('aria-controls="check-session-list"', self.dashboard_template)

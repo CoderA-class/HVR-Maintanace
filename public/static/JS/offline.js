@@ -21,6 +21,7 @@
     let registration = null;
     let restoring = false;
     let submissionPending = false;
+    let submissionCompleted = false;
     let stopping = false;
     let syncFailureNotified = false;
     const fileRestorePending = new Set();
@@ -320,8 +321,17 @@
         if (queued && String(queued.userId) === String(userId)) await storage.remove('outbox', id);
     }
 
+    async function completeSubmission(id) {
+        if (activeDraftId === id) {
+            submissionCompleted = true;
+            clearTimeout(savingTimer);
+            await saveDraft();
+        }
+        await clearCompleted(id);
+    }
+
     async function saveDraftNow() {
-        if (!form || !storage || !activeDraftId || restoring || stopping) return;
+        if (!form || !storage || !activeDraftId || restoring || stopping || submissionCompleted) return;
         let entries = serializeForm(form).filter(entry => !excludedDraftFields.has(entry.name));
         const existing = await storage.get('drafts', activeDraftId);
         fileRestorePending.forEach(name => {
@@ -562,7 +572,7 @@
         });
         window.addEventListener('pagehide', () => {
             clearTimeout(savingTimer);
-            saveDraft().catch(showStorageError);
+            if (!submissionCompleted) saveDraft().catch(showStorageError);
         });
     }
 
@@ -587,7 +597,7 @@
             });
             if (response.redirected) {
                 if (response.ok && isSuccessfulRedirect({ kind: form.dataset.offlineForm }, response)) {
-                    await clearCompleted(activeDraftId);
+                    await completeSubmission(activeDraftId);
                 }
                 location.assign(response.url);
                 return;
@@ -675,7 +685,7 @@
                         cache: 'no-store',
                     });
                     if (response.ok && isSuccessfulRedirect(item, response)) {
-                        await clearCompleted(item.id);
+                        await completeSubmission(item.id);
                         syncFailureNotified = false;
                         if (activeDraftId !== item.id) notifyToast('A saved record synced successfully.', 'success');
                         if (activeDraftId === item.id) {
@@ -729,7 +739,13 @@
             navigator.serviceWorker.addEventListener('message', event => {
                 const message = event.data || {};
                 if (message.type === 'OUTBOX_SYNCED' && activeDraftId === message.id && message.url) {
-                    location.assign(message.url);
+                    completeSubmission(message.id)
+                        .then(() => location.assign(message.url))
+                        .catch(showStorageError);
+                    return;
+                }
+                if (message.type === 'OUTBOX_SYNCED') {
+                    refreshDashboard().catch(showStorageError);
                     return;
                 }
                 if (message.type === 'OUTBOX_UPDATED') refreshDashboard().catch(showStorageError);
