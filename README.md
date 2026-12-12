@@ -90,6 +90,7 @@ cp .env.example .env
 | Variable | Description |
 |---|---|
 | `FLASK_SECRET_KEY` | A long random secret (required) |
+| `ADMIN_BOOTSTRAP_TOKEN` | Optional random setup code (32+ characters) for creating the first hosted admin; remove after use |
 | `DATABASE_BACKEND` | `supabase` or `mssql` |
 | `SUPABASE_DB_URL` | PostgreSQL connection URI (Transaction pooler) |
 | `SUPABASE_URL` | Supabase project URL used for private Storage |
@@ -112,6 +113,13 @@ cp .env.example .env
    ```bash
    python -m scripts.create_user yourname --role ADMIN --name "Your Name"
    ```
+   This connects directly to the database configured in `.env`; enter the password only at the hidden prompt.
+   For a hosted-only setup, add a random `ADMIN_BOOTSTRAP_TOKEN` (at least 32 characters) to the Vercel project's Production environment variables and redeploy. Open `https://<your-app-domain>/setup-admin`, enter that setup code and choose the admin username and password. The page is available only while no admin exists; after creating the account, remove `ADMIN_BOOTSTRAP_TOKEN` from Vercel and redeploy. Never share the setup code or password in chat.
+   To reset an existing user's forgotten password, run:
+   ```bash
+   python -m scripts.reset_user_password yourname
+   ```
+   The reset clears login lockout and invalidates existing sessions without changing the account's role or activation status. Do not insert a plaintext password in SQL Editor; the app requires a Werkzeug password hash.
 4. Sync rooms from the floorplan SVGs: `python -m scripts.sync_locations`
 
 More detail is in [`docs/supabase-database.md`](docs/supabase-database.md).

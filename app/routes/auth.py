@@ -1,3 +1,4 @@
+import re
 import secrets
 import time
 from functools import wraps
@@ -16,7 +17,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.db import execute, query_one
+from app.db import DB_INTEGRITY_ERROR_TYPES, database_backend, execute, query_one, transaction
 from app.services.check_image_service import (
     CheckImageStorageError,
     STORAGE_PATH,
@@ -27,6 +28,10 @@ auth = Blueprint("auth", __name__)
 SESSION_RECHECK_SECONDS = 60
 _GENERIC_ERROR = "Wrong username or password."
 _DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
+_BOOTSTRAP_USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,49}\Z")
+_MIN_BOOTSTRAP_TOKEN_LENGTH = 32
+_MIN_PASSWORD_LENGTH = 10
+_ADMIN_BOOTSTRAP_LOCK_ID = 938475692014531
 
 
 def csrf_token() -> str:
@@ -198,6 +203,114 @@ def login():
         return redirect(login_url)
 
     return render_template("login.html", next_url=next_url)
+
+
+def _admin_bootstrap_token() -> str:
+    token = current_app.config.get("ADMIN_BOOTSTRAP_TOKEN", "")
+    return token if _MIN_BOOTSTRAP_TOKEN_LENGTH <= len(token) <= 256 else ""
+
+
+def _admin_account_exists() -> bool:
+    return query_one(
+        """
+        SELECT 1 AS found
+        FROM dbo.users u
+        JOIN dbo.roles r ON r.role_id = u.role_id
+        WHERE r.code = ?
+        """,
+        ("ADMIN",),
+    ) is not None
+
+
+def _render_admin_setup(form_error: str | None = None, status: int = 200):
+    response = current_app.make_response(
+        (render_template("setup_admin.html", form_error=form_error), status)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@auth.route("/setup-admin", methods=["GET", "POST"])
+def setup_admin():
+    expected_token = _admin_bootstrap_token()
+    if not expected_token:
+        abort(404)
+
+    if request.method == "GET":
+        if _admin_account_exists():
+            abort(404)
+        return _render_admin_setup()
+
+    if not _csrf_ok():
+        abort(400)
+    supplied_token = request.form.get("bootstrap_token", "")
+    if not secrets.compare_digest(supplied_token, expected_token):
+        return _render_admin_setup("Setup code is incorrect.", 403)
+
+    username = request.form.get("username", "").strip()
+    full_name = request.form.get("full_name", "").strip()
+    password = request.form.get("password", "")
+    password_confirm = request.form.get("password_confirm", "")
+    error = None
+    if not _BOOTSTRAP_USERNAME.fullmatch(username):
+        error = "Username must be 3–50 characters using letters, numbers, periods, underscores, or hyphens."
+    elif not full_name or len(full_name) > 100:
+        error = "Enter a full name of up to 100 characters."
+    elif len(password) < _MIN_PASSWORD_LENGTH:
+        error = f"Password must be at least {_MIN_PASSWORD_LENGTH} characters."
+    elif len(password) > 1024:
+        error = "Password must be 1024 characters or fewer."
+    elif password != password_confirm:
+        error = "The passwords do not match."
+    if error:
+        return _render_admin_setup(error)
+
+    password_hash = generate_password_hash(password)
+    admin_exists = False
+    try:
+        with transaction() as cursor:
+            if database_backend() == "supabase":
+                cursor.execute("SELECT pg_advisory_xact_lock(?)", _ADMIN_BOOTSTRAP_LOCK_ID)
+                cursor.execute("SELECT role_id FROM dbo.roles WHERE code = ?", "ADMIN")
+            else:
+                cursor.execute(
+                    "SELECT role_id FROM dbo.roles WITH (UPDLOCK, HOLDLOCK) WHERE code = ?",
+                    "ADMIN",
+                )
+            role = cursor.fetchone()
+            if role is None:
+                error = "The ADMIN role is not configured in the database."
+            else:
+                cursor.execute("SELECT 1 FROM dbo.users WHERE role_id = ?", role[0])
+                admin_exists = cursor.fetchone() is not None
+                if not admin_exists:
+                    cursor.execute(
+                        "SELECT 1 FROM dbo.users WHERE LOWER(username) = LOWER(?)", username
+                    )
+                    if cursor.fetchone() is not None:
+                        error = "That username is already in use."
+                    else:
+                        cursor.execute(
+                            """
+                            INSERT INTO dbo.users (username, password_hash, full_name, role_id)
+                            VALUES (?, ?, ?, ?)
+                            """,
+                            username,
+                            password_hash,
+                            full_name,
+                            role[0],
+                        )
+    except DB_INTEGRITY_ERROR_TYPES:
+        return _render_admin_setup("That username is already in use.")
+
+    if admin_exists:
+        abort(404)
+    if error:
+        return _render_admin_setup(error)
+
+    flash("Administrator account created. Sign in with your new account.", "ok")
+    return redirect(url_for("auth.login"))
 
 
 @auth.route("/logout", methods=["POST"])

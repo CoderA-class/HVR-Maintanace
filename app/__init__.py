@@ -29,6 +29,7 @@ class StructuredLogFormatter(logging.Formatter):
         message = record.getMessage()
         for name in (
             "FLASK_SECRET_KEY",
+            "ADMIN_BOOTSTRAP_TOKEN",
             "SUPABASE_DB_URL",
             "SUPABASE_SERVICE_ROLE_KEY",
             "MSSQL_PASSWORD",
@@ -104,6 +105,7 @@ def create_app() -> Flask:
     app.config.update(
         SECRET_KEY=secret,
         APP_VERSION=os.getenv("APP_VERSION", "1.0.0"),
+        ADMIN_BOOTSTRAP_TOKEN=os.getenv("ADMIN_BOOTSTRAP_TOKEN", "").strip(),
         MAX_CONTENT_LENGTH=(4 * 1024 * 1024 if os.getenv("VERCEL") == "1" else 24 * 1024 * 1024),
         DATABASE_BACKEND=backend,
         APP_ENV=app_env,
@@ -137,6 +139,7 @@ def create_app() -> Flask:
     rate_lock = Lock()
     rate_rules = {
         "auth.login": (60, 300),
+        "auth.setup_admin": (5, 3600),
         "rooms.scan_qr": (12, 300),
         "rooms.lookup_room": (40, 60),
         "checks.create_check_image_upload_url": (40, 300),

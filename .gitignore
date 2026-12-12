@@ -49,3 +49,5 @@ app/static/floorplans/uploads/
 *.bak
 *.dump
 *.sql.bak
+.vercel
+.env*

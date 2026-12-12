@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+
+{% block title %}Set up administrator | HVR Maintenance{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ static_asset('css/design-system.css') }}">
+<link rel="stylesheet" href="{{ static_asset('css/login-simple.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="login-page">
+    <section class="login-card" aria-labelledby="setup-title">
+        <img class="login-logo" src="{{ static_asset('logo.svg') }}" alt="HVR Maintenance">
+        <div class="login-form-head">
+            <h1 id="setup-title">Set up administrator</h1>
+            <p class="login-sub">Create the first administrator account for this app.</p>
+        </div>
+
+        {% if form_error %}
+        <div class="login-messages" role="alert">
+            <div class="toast toast-error login-message bad">{{ form_error }}</div>
+        </div>
+        {% endif %}
+
+        <form class="login-form" method="post" action="{{ url_for('auth.setup_admin') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+            <div class="field">
+                <label for="bootstrap-token">Setup code</label>
+                <input id="bootstrap-token" name="bootstrap_token" type="password"
+                       autocomplete="off" required autofocus>
+            </div>
+
+            <div class="field">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" minlength="3" maxlength="50"
+                       pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,49}" autocomplete="username" required>
+            </div>
+
+            <div class="field">
+                <label for="full-name">Full name</label>
+                <input id="full-name" name="full_name" type="text" maxlength="100"
+                       autocomplete="name" required>
+            </div>
+
+            <div class="field">
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" minlength="10" maxlength="1024"
+                       autocomplete="new-password" required>
+            </div>
+
+            <div class="field">
+                <label for="password-confirm">Confirm password</label>
+                <input id="password-confirm" name="password_confirm" type="password"
+                       minlength="10" maxlength="1024" autocomplete="new-password" required>
+            </div>
+
+            <button type="submit" class="login-btn">Create administrator</button>
+        </form>
+    </section>
+    <footer class="login-footer">HVR Maintenance</footer>
+</div>
+{% endblock %}

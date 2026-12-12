@@ -169,6 +169,12 @@ class SupabaseDatabaseTests(unittest.TestCase):
         self.assertEqual(translated.count("%s"), 1)
         self.assertIn("locked_until = NULL", translated)
 
+    def test_admin_bootstrap_advisory_lock_is_translated(self):
+        translated = translate_sql_for_supabase("SELECT pg_advisory_xact_lock(?)")
+
+        self.assertIn("PG_ADVISORY_XACT_LOCK", translated.upper())
+        self.assertEqual(translated.count("%s"), 1)
+
     def test_dual_backend_migrations_rank_latest_condition_and_align_image_provider(self):
         project = Path(__file__).parents[1]
         supabase = (
