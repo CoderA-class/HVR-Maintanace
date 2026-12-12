@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
   "regions": ["lhr1"],
   "functions": {
     "main.py": {
