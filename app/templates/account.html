@@ -1,11 +1,11 @@
 {% extends 'layout.html' %}
-{% block title %}{{ 'Account' if is_admin else 'My account' }} | HVR Maintenance{% endblock %}
+{% block title %}{{ _('Account') if is_admin else _('My account') }} | HVR Maintenance{% endblock %}
 
 {% block page %}
 <div class="page account-page">
     <header class="page-heading">
-        <p class="eyebrow">{{ 'Administrator' if is_admin else 'Your workspace' }}</p>
-        <h1>{{ 'Account' if is_admin else 'My account' }}</h1>
+        <p class="eyebrow">{{ _('Administrator') if is_admin else _('Your workspace') }}</p>
+        <h1>{{ _('Account') if is_admin else _('My account') }}</h1>
     </header>
 
     <section class="card account-profile-card">
@@ -13,64 +13,78 @@
         <div class="account-profile-content">
             <div class="account-profile-heading">
                 <div>
-                    <h2>Profile</h2>
+                    <h2>{{ _('Profile') }}</h2>
                     <p class="account-profile-name">{{ user.full_name or user.username }}</p>
                     <p class="muted">{{ user.username }} · {{ user.role|title }}</p>
                 </div>
                 <button type="button" class="btn icon-action" data-dialog-open="profile-edit-modal" aria-haspopup="dialog" aria-controls="profile-edit-modal">
-                    <svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span>
+                    <svg aria-hidden="true"><use href="#i-edit"/></svg><span>{{ _('Edit') }}</span>
                 </button>
             </div>
         </div>
+    </section>
+
+    <section class="card account-language-card">
+        <form method="post" action="{{ url_for('account.set_language') }}" class="account-language-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="field">
+                <span>{{ _('Language') }}</span>
+                <select name="language">
+                    <option value="en" {% if session.get('language', 'en') == 'en' %}selected{% endif %}>{{ _('English') }}</option>
+                    <option value="af" {% if session.get('language') == 'af' %}selected{% endif %}>{{ _('Afrikaans') }}</option>
+                </select>
+            </label>
+            <button type="submit" class="btn">{{ _('Save language') }}</button>
+        </form>
     </section>
 
     <dialog id="profile-edit-modal" class="modal profile-edit-modal" aria-labelledby="profile-edit-title"
             data-app-dialog data-open="{{ 'true' if profile_error else 'false' }}">
         <div class="modal-head">
             <div>
-                <h2 id="profile-edit-title">Edit profile</h2>
+                <h2 id="profile-edit-title">{{ _('Edit profile') }}</h2>
             </div>
-            <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog">
+            <button type="button" class="icon-btn" data-dialog-close aria-label="{{ _('Close dialog') }}">
                 <svg aria-hidden="true"><use href="#i-close"/></svg>
             </button>
         </div>
         <form method="post" class="stack profile-edit-form">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <label class="field">
-                <span>Full name</span>
+                <span>{{ _('Full name') }}</span>
                 <input type="text" name="full_name" maxlength="100" value="{{ user.full_name or '' }}" required autocomplete="name" autofocus>
             </label>
             <div class="actions">
                 <button type="submit" class="btn primary icon-action">
-                    <svg aria-hidden="true"><use href="#i-save"/></svg><span>Save profile</span>
+                    <svg aria-hidden="true"><use href="#i-save"/></svg><span>{{ _('Save profile') }}</span>
                 </button>
-                <button type="button" class="btn" data-dialog-close>Cancel</button>
+                <button type="button" class="btn" data-dialog-close>{{ _('Cancel') }}</button>
             </div>
         </form>
     </dialog>
 
     <section class="admin-section">
         <div class="section-heading">
-            <div><h2>{{ 'Recent checks and inspections' if is_admin else 'My recent checks and inspections' }}</h2></div>
+            <div><h2>{{ _('Recent checks and inspections') if is_admin else _('My recent checks and inspections') }}</h2></div>
         </div>
         <div class="table-wrap table-scroll-mobile">
             <table class="table">
-                <thead><tr><th>Room</th><th>Type</th><th>Inspector</th>{% if is_admin %}<th>Account</th>{% endif %}<th>Completed (UTC)</th><th>Form</th></tr></thead>
+                <thead><tr><th>{{ _('Room') }}</th><th>{{ _('Type') }}</th><th>{{ _('Inspector') }}</th>{% if is_admin %}<th>{{ _('Account') }}</th>{% endif %}<th>{{ _('Completed (SAST)') }}</th><th>{{ _('Form') }}</th></tr></thead>
                 <tbody>
                 {% for check in recent_checks %}
                     <tr>
                         <td>{{ check.room_name or ('Room ' ~ check.room_code) }}</td>
-                        <td>{{ 'Inspection' if check.check_type == 'INSPECTION' else 'Condition check' }}</td>
+                        <td>{{ _('Inspection') if check.check_type == 'INSPECTION' else _('Condition check') }}</td>
                         <td>{{ check.inspector_name or '—' }}</td>
                         {% if is_admin %}<td>{{ check.submitted_by or 'Unknown' }}</td>{% endif %}
-                        <td>{{ check.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td>
-                        <td><a href="{{ url_for('checks.check_report', check_id=check.check_id) }}">View / download</a></td>
+                        <td>{{ check.submitted_at|sast('%Y-%m-%d %H:%M') }}</td>
+                        <td><a href="{{ url_for('checks.check_report', check_id=check.check_id) }}">{{ _('View / download') }}</a></td>
                     </tr>
                 {% else %}
                     <tr class="table-empty-row"><td colspan="{{ 6 if is_admin else 5 }}">
                         <div class="empty-state empty-state-table" role="status">
                             <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
-                            <div class="empty-state-copy"><strong>No completed checks yet</strong><p>Submitted inspections and condition checks will appear here.</p></div>
+                            <div class="empty-state-copy"><strong>{{ _('No completed checks yet') }}</strong><p>{{ _('Submitted inspections and condition checks will appear here.') }}</p></div>
                         </div>
                     </td></tr>
                 {% endfor %}

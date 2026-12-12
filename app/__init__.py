@@ -18,10 +18,19 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from app.blueprints import register_blueprints
 from app.db import DB_ERROR_TYPES, _env_bool, database_backend, query_one
 from app.env import load_dotenv
+from app.i18n import translate
+from app.periods import format_sast
 
 load_dotenv()
 
 _PLACEHOLDER_SECRET = "replace-with-a-long-random-secret"
+CSS_BREAKPOINT_NORMALIZATION = (
+    ("max-width: 1000px", "max-width: 900px"),
+    ("max-width: 920px", "max-width: 900px"),
+    ("max-width: 650px", "max-width: 700px"),
+    ("max-width: 560px", "max-width: 600px"),
+    ("max-width: 480px", "max-width: 520px"),
+)
 
 
 class StructuredLogFormatter(logging.Formatter):
@@ -216,6 +225,9 @@ def create_app() -> Flask:
 
     @lru_cache(maxsize=256)
     def static_asset(filename: str) -> str:
+        if filename == "css/app.bundle.css":
+            _, digest = css_bundle_data()
+            return url_for("css_bundle", v=digest)
         root = Path(app.static_folder).resolve()
         path = (root / filename).resolve()
         if root not in path.parents or not path.is_file():
@@ -223,7 +235,35 @@ def create_app() -> Flask:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
         return url_for("static", filename=filename, v=digest)
 
+    @lru_cache(maxsize=1)
+    def css_bundle_data() -> tuple[str, str]:
+        css_root = Path(app.static_folder) / "css"
+        sources = (
+            "design-system.css",
+            "app.css",
+            "dashboard.css",
+            "mobile.css",
+            "mobile-app.css",
+        )
+        content = "\n".join(
+            f"/* {filename} */\n{(css_root / filename).read_text(encoding='utf-8')}"
+            for filename in sources
+        )
+        for old_breakpoint, canonical_breakpoint in CSS_BREAKPOINT_NORMALIZATION:
+            content = content.replace(old_breakpoint, canonical_breakpoint)
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+        return content, digest
+
+    @app.get("/assets/app.bundle.css")
+    def css_bundle():
+        content, _ = css_bundle_data()
+        response = Response(content, mimetype="text/css")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
     app.jinja_env.globals["static_asset"] = static_asset
+    app.jinja_env.globals["_"] = translate
+    app.jinja_env.filters["sast"] = format_sast
 
     @app.get("/service-worker.js")
     def service_worker():

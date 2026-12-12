@@ -79,16 +79,16 @@
     </dialog>
 
     <div class="report-results-heading">
-        <div><h2>Records <span class="result-count">{{ records|length }}</span></h2></div>
+        <div><h2>Records <span class="result-count">{{ pagination.total }}</span></h2></div>
     </div>
 
     <div class="table-wrap reports-table-wrap">
         <table class="table reports-table">
-            <thead><tr><th>Date (UTC)</th><th>Type</th><th>Room</th><th>Person / account</th><th>Summary</th><th>Status</th><th>Record</th></tr></thead>
+            <thead><tr><th>Date (SAST)</th><th>Type</th><th>Room</th><th>Person / account</th><th>Summary</th><th>Status</th><th>Record</th></tr></thead>
             <tbody>
             {% for record in records %}
                 <tr>
-                    <td class="report-date">{{ record.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td class="report-date">{{ record.submitted_at|sast('%Y-%m-%d %H:%M') }}</td>
                     <td class="report-type">{{ report_types[record.record_type] }}</td>
                     <td class="report-room">{{ record.room }}</td>
                     <td class="report-extra">{{ record.person or record.submitted_by or '—' }}</td>
@@ -120,5 +120,12 @@
             </tbody>
         </table>
     </div>
+    {% if pagination.pages > 1 %}
+    <nav class="report-pagination" aria-label="Report pages">
+        {% if pagination.page > 1 %}<a class="btn" href="{{ url_for('exports.index', page=pagination.page - 1, type=record_type, room=room_code, status=status, **{'from': start.strftime('%Y-%m-%d') if start else '', 'to': end.strftime('%Y-%m-%d') if end else ''}) }}">Previous</a>{% endif %}
+        <span>Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.page < pagination.pages %}<a class="btn" href="{{ url_for('exports.index', page=pagination.page + 1, type=record_type, room=room_code, status=status, **{'from': start.strftime('%Y-%m-%d') if start else '', 'to': end.strftime('%Y-%m-%d') if end else ''}) }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
 </div>
 {% endblock %}

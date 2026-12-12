@@ -17,7 +17,7 @@ def get_room(code: str) -> dict:
         FROM dbo.locations l
         JOIN dbo.floors f   ON f.floor_id = l.floor_id
         JOIN dbo.sections s ON s.section_id = f.section_id
-        WHERE l.code = ?
+        WHERE l.code = ? AND l.is_active = 1
         """,
         (code,),
     )

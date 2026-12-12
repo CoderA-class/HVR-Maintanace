@@ -1,14 +1,16 @@
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
+from datetime import timezone
+from tempfile import SpooledTemporaryFile
 from xml.sax.saxutils import escape
 
-from flask import Blueprint, Response, abort, render_template, request
+from flask import Blueprint, Response, abort, render_template, request, send_file, stream_with_context
 
 from app.compliance import compliance_rows
 from app.db import query_all
 from app.helpers import audit
-from app.periods import CONDITION, INSPECTION
+from app.periods import CONDITION, INSPECTION, format_sast, local_midnight_utc
 from app.routes.auth import roles_required
 
 exports = Blueprint("exports", __name__)
@@ -61,10 +63,10 @@ def _range(column: str):
     start, end = _parse_date("from"), _parse_date("to")
     if start:
         sql += f" AND {column} >= ?"
-        params.append(start)
+        params.append(local_midnight_utc(start.date()))
     if end:
-        sql += f" AND {column} < DATEADD(DAY, 1, ?)"
-        params.append(end)
+        sql += f" AND {column} < ?"
+        params.append(local_midnight_utc(end.date() + timedelta(days=1)))
     return sql, tuple(params)
 
 
@@ -168,7 +170,7 @@ def _data(name: str):
             """,
             params,
         )
-        head = ["Check ID", "Room", "Type", "Submitted at", "Inspector", "Submitted by", "Notes"]
+        head = ["Check ID", "Room", "Type", "Submitted at (SAST)", "Inspector", "Submitted by", "Notes"]
         keys = [
             "check_id",
             "room",
@@ -217,7 +219,7 @@ def _data(name: str):
             "Check ID",
             "Room",
             "Type",
-            "Submitted at",
+            "Submitted at (SAST)",
             "Category",
             "Item",
             "Result",
@@ -285,8 +287,8 @@ def _data(name: str):
             "Title",
             "Description",
             "Status",
-            "Created",
-            "Resolved",
+            "Created (SAST)",
+            "Resolved (SAST)",
             "Reported by",
         ]
         keys = [
@@ -316,13 +318,32 @@ def _cell(v):
     return v
 
 
+def _export_cell(v):
+    return _cell(format_sast(v) if isinstance(v, datetime) else v)
+
+
 def _csv_bytes(head, rows) -> bytes:
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(head)
     for r in rows:
-        w.writerow(["" if v is None else _cell(v) for v in r])
+        w.writerow(["" if v is None else _export_cell(v) for v in r])
     return out.getvalue().encode("utf-8-sig")  # BOM so Excel reads accents correctly
+
+
+def _csv_stream(head, rows):
+    out = io.StringIO(newline="")
+    writer = csv.writer(out)
+    yield "\ufeff"
+    writer.writerow(head)
+    yield out.getvalue()
+    out.seek(0)
+    out.truncate(0)
+    for row in rows:
+        writer.writerow(["" if value is None else _export_cell(value) for value in row])
+        yield out.getvalue()
+        out.seek(0)
+        out.truncate(0)
 
 
 def _xlsx_bytes(head, rows, title: str) -> bytes:
@@ -341,7 +362,7 @@ def _xlsx_bytes(head, rows, title: str) -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True)
     for r in rows:
-        ws.append([_cell(v) for v in r])
+        ws.append([_export_cell(v) for v in r])
     ws.freeze_panes = "A2"
     for i, h in enumerate(head, start=1):
         longest = max(
@@ -351,6 +372,47 @@ def _xlsx_bytes(head, rows, title: str) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _xlsx_file(head, rows, title: str):
+    try:
+        from openpyxl import Workbook
+        from openpyxl.cell import WriteOnlyCell
+        from openpyxl.styles import Font
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        abort(
+            503,
+            description="Excel export is not installed. Run: pip install openpyxl (or use CSV).",
+        )
+
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet(title=title[:31])
+    header = []
+    widths = [len(str(value)) for value in head]
+    for value in head:
+        cell = WriteOnlyCell(sheet, value=value)
+        cell.font = Font(bold=True)
+        header.append(cell)
+    sheet.append(header)
+    sheet.freeze_panes = "A2"
+    for row in rows:
+        values = [_export_cell(value) for value in row]
+        for index, value in enumerate(values):
+            if value is not None:
+                widths[index] = min(50, max(widths[index], len(str(value))))
+        sheet.append(values)
+    for index, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = min(width + 2, 50)
+
+    output = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
+    try:
+        workbook.save(output)
+        output.seek(0)
+    except Exception:
+        output.close()
+        raise
+    return output
 
 
 def _room_pdf_bytes(rows, title: str) -> bytes:
@@ -439,7 +501,7 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
         Paragraph("HVR Maintenance", styles["RoomExportTitle"]),
         cell(title),
         Paragraph(
-            f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["RoomExportLabel"]
+            f"Generated {format_sast(datetime.now(timezone.utc))} SAST", styles["RoomExportLabel"]
         ),
         Spacer(1, 8),
     ]
@@ -510,7 +572,7 @@ def _room_pdf_bytes(rows, title: str) -> bytes:
     return output.getvalue()
 
 
-def _report_records():
+def _report_records(*, page_size: int = 50, page: int | None = None, total: int | None = None):
     start = _parse_date("from")
     end = _parse_date("to")
     if start and end and start > end:
@@ -528,96 +590,106 @@ def _report_records():
     if status and status not in RECORD_STATUSES:
         abort(400, description="Choose a valid report status.")
 
-    records = []
+    branches = []
+    params = []
     if record_type in {"all", CONDITION, INSPECTION} and status in {"", "SUBMITTED"}:
         conditions = ["c.status = 'SUBMITTED'"]
-        params = []
         if start:
             conditions.append("c.submitted_at >= ?")
-            params.append(start)
+            params.append(local_midnight_utc(start.date()))
         if end:
-            conditions.append("c.submitted_at < DATEADD(DAY, 1, ?)")
-            params.append(end)
+            conditions.append("c.submitted_at < ?")
+            params.append(local_midnight_utc(end.date() + timedelta(days=1)))
         if room_code:
             conditions.append("l.code = ?")
             params.append(room_code)
         if record_type in {CONDITION, INSPECTION}:
             conditions.append("c.check_type = ?")
             params.append(record_type)
-        rows = query_all(
+        branches.append(
             f"""
-            SELECT c.check_id, c.submitted_at, c.check_type, c.inspector_name,
-                   c.witness_name, c.notes, l.code AS room,
+            SELECT c.check_id AS record_id, c.submitted_at,
+                   c.check_type AS record_type, c.inspector_name AS person,
+                   c.notes AS summary, 'Submitted' AS status, l.code AS room,
                    u.username AS submitted_by
             FROM dbo.checks c
             JOIN dbo.locations l ON l.location_id = c.location_id
             LEFT JOIN dbo.users u ON u.user_id = c.submitted_by
             WHERE {" AND ".join(conditions)}
-            ORDER BY c.submitted_at DESC, c.check_id DESC
-            """,
-            tuple(params),
+            """
         )
-        for row in rows:
-            records.append(
-                {
-                    **row,
-                    "record_type": row["check_type"],
-                    "person": row["inspector_name"],
-                    "summary": row["notes"],
-                    "status": "Submitted",
-                    "record_id": row["check_id"],
-                }
-            )
 
     if record_type in {"all", "TICKET"} and status in {"", "OPEN", "IN_PROGRESS", "DONE"}:
         conditions = ["1 = 1"]
-        params = []
+        ticket_params = []
         if start:
             conditions.append("t.created_at >= ?")
-            params.append(start)
+            ticket_params.append(local_midnight_utc(start.date()))
         if end:
-            conditions.append("t.created_at < DATEADD(DAY, 1, ?)")
-            params.append(end)
+            conditions.append("t.created_at < ?")
+            ticket_params.append(local_midnight_utc(end.date() + timedelta(days=1)))
         if room_code:
             conditions.append("l.code = ?")
-            params.append(room_code)
+            ticket_params.append(room_code)
         if status:
-            conditions.append("t.status = ?")
-            params.append("CLOSED" if status == "DONE" else status)
-        rows = query_all(
+            if status == "DONE":
+                conditions.append("t.status IN ('CLOSED', 'RESOLVED')")
+            else:
+                conditions.append("t.status = ?")
+                ticket_params.append(status)
+        branches.append(
             f"""
-            SELECT t.ticket_id, t.created_at AS submitted_at, t.title, t.description,
+            SELECT t.ticket_id AS record_id, t.created_at AS submitted_at,
+                   'TICKET' AS record_type, COALESCE(u.full_name, u.username) AS person,
+                   CONCAT(t.title, CASE WHEN NULLIF(LTRIM(RTRIM(t.description)), '') IS NULL
+                       THEN '' ELSE CONCAT(': ', t.description) END) AS summary,
                    CASE WHEN t.status IN ('CLOSED', 'RESOLVED')
-                        THEN 'DONE' ELSE t.status END AS status,
+                       THEN 'DONE' ELSE t.status END AS status,
                    l.code AS room, u.username AS submitted_by
             FROM dbo.tickets t
             JOIN dbo.locations l ON l.location_id = t.location_id
             LEFT JOIN dbo.users u ON u.user_id = t.created_by
             WHERE {" AND ".join(conditions)}
-            ORDER BY t.created_at DESC, t.ticket_id DESC
-            """,
-            tuple(params),
+            """
         )
-        for row in rows:
-            records.append(
-                {
-                    **row,
-                    "record_type": "TICKET",
-                    "person": row["submitted_by"],
-                    "summary": row["title"]
-                    + (f": {row['description']}" if row["description"] else ""),
-                    "record_id": row["ticket_id"],
-                }
-            )
+        params.extend(ticket_params)
 
-    records.sort(key=lambda row: row["submitted_at"], reverse=True)
-    return records, record_type, room_code, status, start, end
+    records = []
+    pagination = {"page": 1, "page_size": page_size, "total": 0, "pages": 1}
+    if branches:
+        combined = " UNION ALL ".join(branches)
+        if total is None:
+            total = query_all(
+                f"SELECT COUNT(*) AS total FROM ({combined}) AS report_records",
+                tuple(params),
+            )[0]["total"]
+        pagination["total"] = total
+        pagination["pages"] = max(1, (total + page_size - 1) // page_size)
+        requested_page = page if page is not None else request.args.get("page", default=1, type=int)
+        pagination["page"] = min(max(requested_page or 1, 1), pagination["pages"])
+        offset = (pagination["page"] - 1) * page_size
+        paginated = f"""
+            SELECT record_id, submitted_at, record_type, person, summary, status,
+                   room, submitted_by
+            FROM (
+                SELECT report_records.*,
+                       ROW_NUMBER() OVER (
+                           ORDER BY submitted_at DESC, record_id DESC
+                       ) AS page_row
+                FROM ({combined}) AS report_records
+            ) AS numbered_records
+            WHERE page_row > ? AND page_row <= ?
+            ORDER BY page_row
+        """
+        params.extend((offset, offset + page_size))
+        records = query_all(paginated, tuple(params))
+    return records, record_type, room_code, status, start, end, pagination
 
 
 @exports.route("/reports")
 @roles_required("ADMIN")
 def index():
-    records, record_type, room_code, status, start, end = _report_records()
+    records, record_type, room_code, status, start, end, pagination = _report_records()
     rooms = query_all("SELECT code, name FROM dbo.locations WHERE is_active = 1 ORDER BY code")
     return render_template(
         "reports.html",
@@ -629,6 +701,7 @@ def index():
         end=end,
         rooms=rooms,
         report_types=REPORT_TYPES,
+        pagination=pagination,
     )
 
 
@@ -637,10 +710,12 @@ def index():
 def download_records(fmt: str):
     if fmt not in {"csv", "xlsx"}:
         abort(404)
-    records, record_type, room_code, status, _, _ = _report_records()
+    records, record_type, room_code, status, _, _, pagination = _report_records(
+        page_size=500, page=1
+    )
     headers = [
         "Record ID",
-        "Date (UTC)",
+        "Date (SAST)",
         "Room",
         "Type",
         "Person",
@@ -648,33 +723,54 @@ def download_records(fmt: str):
         "Status",
         "Submitted by",
     ]
-    values = [
-        [
-            row["record_id"],
-            row["submitted_at"],
-            row["room"],
-            REPORT_TYPES[row["record_type"]],
-            row["person"],
-            row["summary"],
-            row["status"],
-            row["submitted_by"],
-        ]
-        for row in records
-    ]
+
+    def report_values():
+        page_records = records
+        page_number = 1
+        while True:
+            for row in page_records:
+                yield [
+                    row["record_id"],
+                    format_sast(row["submitted_at"]),
+                    row["room"],
+                    REPORT_TYPES[row["record_type"]],
+                    row["person"],
+                    row["summary"],
+                    row["status"],
+                    row["submitted_by"],
+                ]
+            page_number += 1
+            if page_number > pagination["pages"]:
+                break
+            page_records, _, _, _, _, _, _ = _report_records(
+                page_size=pagination["page_size"],
+                page=page_number,
+                total=pagination["total"],
+            )
+
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     filename = f"hvr-reports-{stamp}.{fmt}"
     if fmt == "csv":
-        body, mime = _csv_bytes(headers, values), "text/csv; charset=utf-8"
+        response = Response(
+            stream_with_context(_csv_stream(headers, report_values())),
+            mimetype="text/csv; charset=utf-8",
+        )
     else:
-        body = _xlsx_bytes(headers, values, "Reports")
-        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        output = _xlsx_file(headers, report_values(), "Reports")
+        response = send_file(
+            output,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            as_attachment=True,
+            download_name=filename,
+        )
+        response.call_on_close(output.close)
     audit(
         "export",
         "report",
-        f"filtered records ({record_type}; room={room_code or 'all'}; status={status or 'all'}; {len(records)} rows)",
+        f"filtered records ({record_type}; room={room_code or 'all'}; status={status or 'all'}; {pagination['total']} rows)",
     )
-    response = Response(body, mimetype=mime)
-    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    if fmt == "csv":
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
 

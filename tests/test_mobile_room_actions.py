@@ -345,15 +345,44 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn(".empty-state[hidden] { display: none !important; }", styles)
 
     def test_mobile_reports_and_checks_use_compact_room_cards(self):
-        project_root = Path(__file__).parents[1]
-        reports = (project_root / "app" / "templates" / "reports.html").read_text(encoding="utf-8")
-        schedule = (project_root / "app" / "templates" / "schedule.html").read_text(
-            encoding="utf-8"
-        )
-        styles = (project_root / "public" / "static" / "css" / "mobile.css").read_text(
-            encoding="utf-8"
-        )
+        from datetime import date
 
+        with self.client.session_transaction() as session:
+            session["role"] = "ADMIN"
+        report = {
+            "record_id": 9,
+            "submitted_at": None,
+            "record_type": "CONDITION",
+            "person": "Inspector",
+            "summary": "Completed",
+            "status": "Submitted",
+            "room": "101",
+            "submitted_by": "tester",
+        }
+        period = {"label": "Q4 2026", "due": date(2026, 12, 31), "days_left": 12}
+        room = {
+            "code": "101",
+            "section_name": "Dormitories",
+            "level_name": "Ground",
+            "condition_done": None,
+            "inspection_done": None,
+        }
+        with patch(
+            "app.routes.exports.query_all", side_effect=[[{"total": 1}], [report], []]
+        ):
+            reports_response = self.client.get("/reports")
+        with patch(
+            "app.routes.checks.compliance_rows", return_value=([room], period, period)
+        ):
+            schedule_response = self.client.get("/schedule")
+        styles_response = self.client.get("/assets/app.bundle.css")
+        reports = reports_response.get_data(as_text=True)
+        schedule = schedule_response.get_data(as_text=True)
+        styles = styles_response.get_data(as_text=True)
+
+        self.assertEqual(reports_response.status_code, 200)
+        self.assertEqual(schedule_response.status_code, 200)
+        self.assertEqual(styles_response.status_code, 200)
         self.assertIn('class="report-date"', reports)
         self.assertIn('class="report-type"', reports)
         self.assertIn('class="report-room"', reports)
@@ -430,7 +459,7 @@ class MobileRoomActionTests(unittest.TestCase):
             session["role"] = "ADMIN"
         with patch(
             "app.routes.exports.query_all",
-            side_effect=[[], [], [{"code": "101", "name": "Room 101"}]],
+            side_effect=[[{"total": 0}], [], [{"code": "101", "name": "Room 101"}]],
         ):
             response = self.client.get("/reports")
 
@@ -481,7 +510,7 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn(
             ".checklist-category-list { flex: 0 0 auto; overflow: visible; }", mobile_styles
         )
-        self.assertIn("static_asset('css/mobile-app.css')", layout)
+        self.assertIn("static_asset('css/app.bundle.css')", layout)
 
     def test_dashboard_recent_report_view_icon_has_explicit_dimensions_and_stroke(self):
         project_root = Path(__file__).parents[1]
@@ -595,17 +624,14 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("<span>Report a problem</span>", markup)
         self.assertIn("<span>Download PNG</span>", markup)
         self.assertIn("<span>Print label</span>", markup)
-        self.assertRegex(markup, r"css/dashboard\.css\?v=[a-f0-9]{16}")
+        self.assertRegex(markup, r"/assets/app\.bundle\.css\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/dashboard\.js\?v=[a-f0-9]{16}")
         self.assertIn('id="plan-zoom-in"', markup)
         self.assertIn('id="plan-zoom-reset">Reset zoom</button>', markup)
         self.assertRegex(markup, r"kitchen\.svg\?v=[a-f0-9]{16}")
-        self.assertRegex(markup, r"css/app\.css\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/app\.js\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/offline\.js\?v=[a-f0-9]{16}")
-        self.assertRegex(markup, r"css/design-system\.css\?v=[a-f0-9]{16}")
-        self.assertRegex(markup, r"css/mobile\.css\?v=[a-f0-9]{16}")
-        self.assertRegex(markup, r"css/mobile-app\.css\?v=[a-f0-9]{16}")
+        self.assertNotRegex(markup, r"css/(?:app|dashboard|design-system|mobile|mobile-app)\.css\?v=")
         self.assertNotIn("css/polish.css", markup)
         self.assertNotIn('id="sidebar-toggle"', markup)
         self.assertIn("Skip to main content", markup)
@@ -664,8 +690,8 @@ class MobileRoomActionTests(unittest.TestCase):
         offline_script = (project_root / "public" / "static" / "JS" / "offline.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn("'apikey': result.api_key", offline_script)
-        self.assertIn("'Authorization': `Bearer ${result.api_key}`", offline_script)
+        self.assertIn("xhr.setRequestHeader('apikey', apiKey)", offline_script)
+        self.assertIn("xhr.setRequestHeader('Authorization', `Bearer ${apiKey}`)", offline_script)
         self.assertNotIn("ignoreSearch: true", service_worker)
         self.assertIn("'SUBMITTED': ('submitted', 'Submitted', '')", status_macro)
         self.assertNotIn("Submited", status_macro)
@@ -944,12 +970,27 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn(".detail-content .detail-table thead {", mobile_styles)
         self.assertIn(".detail-content .detail-table td {", mobile_styles)
 
-        dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
-            encoding="utf-8"
-        )
-        inventory_position = dashboard_template.index("<h3>Inventory &amp; condition</h3>")
-        maintenance_position = dashboard_template.index("<h3>Maintenance</h3>")
-        inspection_position = dashboard_template.index("<h3>Inspection</h3>")
+        dashboard_data = {
+            "floors": [],
+            "floor_map": {},
+            "can_check": True,
+            "stats": {
+                "inspections": 0,
+                "condition_checks": 0,
+                "open_maintenance": 0,
+                "active_rooms": 0,
+            },
+            "monthly_checks": [],
+            "monthly_checks_description": "",
+            "recent_reports": [],
+        }
+        with patch("app.routes.dashboard.get_dashboard_data", return_value=dashboard_data):
+            response = self.client.get("/dashboard")
+        markup = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        inventory_position = markup.index("<h3>Inventory &amp; condition</h3>")
+        maintenance_position = markup.index("<h3>Maintenance</h3>")
+        inspection_position = markup.index("<h3>Inspection</h3>")
         self.assertLess(inventory_position, maintenance_position)
         self.assertLess(maintenance_position, inspection_position)
 

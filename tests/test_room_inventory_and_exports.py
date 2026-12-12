@@ -46,7 +46,7 @@ class RoomInventoryAndExportTests(unittest.TestCase):
     def test_reports_page_preserves_active_filters_in_export_form(self):
         with patch(
             "app.routes.exports.query_all",
-            side_effect=[[], [{"code": "101", "name": "Room 101"}]],
+            side_effect=[[{"total": 0}], [], [{"code": "101", "name": "Room 101"}]],
         ):
             response = self.client.get(
                 "/reports?from=2026-01-01&to=2026-01-31&room=101&type=CONDITION&status=SUBMITTED"
@@ -61,21 +61,48 @@ class RoomInventoryAndExportTests(unittest.TestCase):
         self.assertIn('name="type" value="CONDITION"', markup)
         self.assertIn('name="status" value="SUBMITTED"', markup)
 
+    def test_reports_page_renders_server_pagination_links(self):
+        record = {
+            "record_id": 51,
+            "submitted_at": None,
+            "record_type": "CONDITION",
+            "person": "Inspector",
+            "summary": "Completed",
+            "status": "Submitted",
+            "room": "101",
+            "submitted_by": "tester",
+        }
+        with patch(
+            "app.routes.exports.query_all",
+            side_effect=[[{"total": 51}], [record], []],
+        ):
+            response = self.client.get("/reports?page=2")
+
+        self.assertEqual(response.status_code, 200)
+        markup = response.get_data(as_text=True)
+        self.assertIn("Page 2 of 2", markup)
+        self.assertIn('page=1', markup)
+
     def test_report_csv_export_applies_selected_filters(self):
-        from datetime import datetime
+        from datetime import date
+
+        from app.periods import local_midnight_utc
 
         report_row = {
-            "check_id": 9,
-            "submitted_at": datetime(2026, 1, 15, 10, 30),
-            "check_type": "CONDITION",
-            "inspector_name": "Test Inspector",
-            "witness_name": None,
-            "notes": "Completed",
+            "record_id": 9,
+            "submitted_at": local_midnight_utc(date(2026, 1, 15)),
+            "record_type": "CONDITION",
+            "person": "Test Inspector",
+            "summary": "Completed",
+            "status": "Submitted",
             "room": "101",
             "submitted_by": "tester",
         }
         with (
-            patch("app.routes.exports.query_all", return_value=[report_row]) as query,
+            patch(
+                "app.routes.exports.query_all",
+                side_effect=[[{"total": 1}], [report_row]],
+            ) as query,
             patch("app.routes.exports.audit"),
         ):
             response = self.client.get(
@@ -85,19 +112,91 @@ class RoomInventoryAndExportTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         sql, params = query.call_args.args
         self.assertIn("c.submitted_at >= ?", sql)
-        self.assertIn("c.submitted_at < DATEADD(DAY, 1, ?)", sql)
+        self.assertIn("c.submitted_at < ?", sql)
         self.assertIn("l.code = ?", sql)
         self.assertIn("c.check_type = ?", sql)
         self.assertEqual(
-            params,
+            params[:4],
             (
-                datetime(2026, 1, 1),
-                datetime(2026, 1, 31),
+                local_midnight_utc(date(2026, 1, 1)),
+                local_midnight_utc(date(2026, 2, 1)),
                 "101",
                 "CONDITION",
             ),
         )
+        self.assertEqual(params[-2:], (0, 500))
         self.assertIn(b"Test Inspector", response.data)
+
+    def test_report_csv_export_fetches_records_in_bounded_pages(self):
+        rows = [
+            {
+                "record_id": record_id,
+                "submitted_at": None,
+                "record_type": "CONDITION",
+                "person": "Inspector",
+                "summary": "Completed",
+                "status": "Submitted",
+                "room": "101",
+                "submitted_by": "tester",
+            }
+            for record_id in range(501)
+        ]
+
+        def query(sql, params=()):
+            if "COUNT(*) AS total" in sql:
+                return [{"total": len(rows)}]
+            self.assertIn("WHERE page_row > ? AND page_row <= ?", sql)
+            return rows[params[-2] : params[-1]]
+
+        with (
+            patch("app.routes.exports.query_all", side_effect=query) as database_query,
+            patch("app.routes.exports.audit"),
+        ):
+            response = self.client.get("/reports/export/csv?type=CONDITION", buffered=True)
+
+        self.assertEqual(response.status_code, 200)
+        records = list(csv.reader(io.StringIO(response.get_data(as_text=True).lstrip("\ufeff"))))
+        self.assertEqual(len(records), 502)
+        self.assertEqual(database_query.call_count, 3)
+        self.assertEqual(database_query.call_args_list[1].args[1][-2:], (0, 500))
+        self.assertEqual(database_query.call_args_list[2].args[1][-2:], (500, 1000))
+
+    def test_report_xlsx_export_fetches_records_in_bounded_pages(self):
+        from openpyxl import load_workbook
+
+        rows = [
+            {
+                "record_id": record_id,
+                "submitted_at": None,
+                "record_type": "CONDITION",
+                "person": "Inspector",
+                "summary": "Completed",
+                "status": "Submitted",
+                "room": "101",
+                "submitted_by": "tester",
+            }
+            for record_id in range(501)
+        ]
+
+        def query(sql, params=()):
+            if "COUNT(*) AS total" in sql:
+                return [{"total": len(rows)}]
+            self.assertIn("WHERE page_row > ? AND page_row <= ?", sql)
+            return rows[params[-2] : params[-1]]
+
+        with (
+            patch("app.routes.exports.query_all", side_effect=query) as database_query,
+            patch("app.routes.exports.audit"),
+        ):
+            response = self.client.get("/reports/export/xlsx?type=CONDITION", buffered=True)
+            workbook = load_workbook(io.BytesIO(response.get_data()), read_only=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sum(1 for _ in workbook.active.iter_rows()), 502)
+        self.assertEqual(database_query.call_count, 3)
+        self.assertEqual(database_query.call_args_list[1].args[1][-2:], (0, 500))
+        self.assertEqual(database_query.call_args_list[2].args[1][-2:], (500, 1000))
+        workbook.close()
 
     @staticmethod
     def _room_export_row():

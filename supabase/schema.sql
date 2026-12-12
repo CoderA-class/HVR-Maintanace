@@ -288,4 +288,5 @@ FROM dbo.locations l
 LEFT JOIN last_condition lc ON lc.location_id = l.location_id
 LEFT JOIN worst w ON w.location_id = l.location_id
 LEFT JOIN open_tickets t ON t.location_id = l.location_id
-LEFT JOIN last_any la ON la.location_id = l.location_id;
+LEFT JOIN last_any la ON la.location_id = l.location_id
+WHERE l.is_active = 1;

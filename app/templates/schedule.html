@@ -1,17 +1,17 @@
 {% extends 'layout.html' %}
 {% from '_macros.html' import status_badge %}
-{% block title %}Checks & inspections | HVR Maintenance{% endblock %}
+{% block title %}{{ _('Checks & inspections') }} | HVR Maintenance{% endblock %}
 
 {% block page %}
 <div class="page">
     <header class="page-heading schedule-heading">
-        <h1>Checks &amp; inspections</h1>
+        <h1>{{ _('Checks & inspections') }}</h1>
         <div class="schedule-tools">
-            <button type="button" class="btn icon-action" data-popup-trigger="checks-filter-popup" aria-label="Filter checks and inspections" aria-expanded="false" aria-controls="checks-filter-popup">
-                <svg aria-hidden="true"><use href="#i-filter"/></svg><span>Filter</span>
+            <button type="button" class="btn icon-action" data-popup-trigger="checks-filter-popup" aria-label="{{ _('Filter checks and inspections') }}" aria-expanded="false" aria-controls="checks-filter-popup">
+                <svg aria-hidden="true"><use href="#i-filter"/></svg><span>{{ _('Filter') }}</span>
             </button>
-            <button type="button" class="btn icon-action" data-popup-trigger="schedule-search-popup" aria-label="Search rooms" title="Search" aria-expanded="false" aria-controls="schedule-search-popup">
-                <svg aria-hidden="true"><use href="#i-search"/></svg><span>Search</span>
+            <button type="button" class="btn icon-action" data-popup-trigger="schedule-search-popup" aria-label="{{ _('Search rooms') }}" title="{{ _('Search') }}" aria-expanded="false" aria-controls="schedule-search-popup">
+                <svg aria-hidden="true"><use href="#i-search"/></svg><span>{{ _('Search') }}</span>
             </button>
         </div>
     </header>
@@ -19,40 +19,40 @@
     <dialog id="checks-filter-popup" class="modal app-popup filter-popup" aria-labelledby="checks-filter-title">
         <div class="popup-heading">
             <div>
-                <h2 id="checks-filter-title">Filter checks &amp; inspections</h2>
+                <h2 id="checks-filter-title">{{ _('Filter checks & inspections') }}</h2>
             </div>
-            <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close filters">
+            <button type="button" class="icon-btn popup-close" data-popup-close aria-label="{{ _('Close filters') }}">
                 <svg aria-hidden="true"><use href="#i-close"/></svg>
             </button>
         </div>
         <form method="get" class="filter-popup-form">
             <label class="field">
-                <span>Section</span>
+                <span>{{ _('Section') }}</span>
                 <select name="section">
-                    <option value="">All sections</option>
+                    <option value="">{{ _('All sections') }}</option>
                     {% for s in sections %}<option value="{{ s }}" {% if s == section %}selected{% endif %}>{{ s }}</option>{% endfor %}
                 </select>
             </label>
             <label class="field">
-                <span>Show</span>
+                <span>{{ _('Show') }}</span>
                 <select id="pending-filter" name="show">
-                    <option value="" {% if not show %}selected{% endif %}>All rooms</option>
-                    <option value="pending" {% if show == 'pending' %}selected{% endif %}>Anything still to do</option>
+                    <option value="" {% if not show %}selected{% endif %}>{{ _('All rooms') }}</option>
+                    <option value="pending" {% if show == 'pending' %}selected{% endif %}>{{ _('Anything still to do') }}</option>
                 </select>
             </label>
             <div class="actions">
-                <button type="submit" class="btn primary">Apply filters</button>
-                <button type="button" class="btn" data-popup-close>Close</button>
+                <button type="submit" class="btn primary">{{ _('Apply filters') }}</button>
+                <button type="button" class="btn" data-popup-close>{{ _('Close') }}</button>
             </div>
         </form>
     </dialog>
 
     <dialog id="schedule-search-popup" class="modal app-popup search-popup" aria-labelledby="schedule-search-title">
         <label class="field" for="schedule-search">
-            <span id="schedule-search-title">Search rooms</span>
-            <input id="schedule-search" type="search" placeholder="Room, floor, or section">
+            <span id="schedule-search-title">{{ _('Search rooms') }}</span>
+            <input id="schedule-search" type="search" placeholder="{{ _('Room, floor, or section') }}">
         </label>
-        <button type="button" class="icon-btn popup-close" data-popup-close aria-label="Close search">
+        <button type="button" class="icon-btn popup-close" data-popup-close aria-label="{{ _('Close search') }}">
             <svg aria-hidden="true"><use href="#i-close"/></svg>
         </button>
     </dialog>
@@ -72,9 +72,9 @@
             </div>
             <div class="progress-copy">
                 <h2>{{ title }}</h2>
-                <p><strong>{{ done }}</strong> of {{ total }} rooms complete</p>
-                <small class="muted">{{ per.label }} · Due {{ per.due }}</small>
-                <small class="muted">{{ per.days_left }} day{{ '' if per.days_left == 1 else 's' }} left</small>
+                <p><strong>{{ done }}</strong> {{ _('of') }} {{ total }} {{ _('rooms complete') }}</p>
+                <small class="muted">{{ per.label }} · {{ _('Due') }} {{ per.due }}</small>
+                <small class="muted">{{ per.days_left }} {{ _('day') if per.days_left == 1 else _('days') }} {{ _('left') }}</small>
             </div>
         </section>
         {% endfor %}
@@ -82,14 +82,14 @@
     {% else %}
     <div class="empty-state" role="status">
         <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
-        <div class="empty-state-copy"><strong>No rooms to track yet</strong><p>Add active rooms to begin tracking condition checks and inspections.</p></div>
+        <div class="empty-state-copy"><strong>{{ _('No rooms to track yet') }}</strong><p>{{ _('Add active rooms to begin tracking condition checks and inspections.') }}</p></div>
     </div>
     {% endif %}
 
     <div class="table-wrap">
         <table class="table schedule-table" id="schedule-table">
             <thead>
-                <tr><th>Room</th><th>Section</th><th>Floor</th><th>Condition check ({{ cond.label }})</th><th>Inspection ({{ insp.label }})</th></tr>
+                <tr><th>{{ _('Room') }}</th><th>{{ _('Section') }}</th><th>{{ _('Floor') }}</th><th>{{ _('Condition check') }} ({{ cond.label }})</th><th>{{ _('Inspection') }} ({{ insp.label }})</th></tr>
             </thead>
             <tbody>
             {% for r in rows %}
@@ -98,19 +98,19 @@
                     <td>{{ r.section_name }}</td>
                     <td>{{ r.level_name }}</td>
                     <td class="schedule-result-cell">
-                        <span class="schedule-mobile-label">Condition check</span>
+                        <span class="schedule-mobile-label">{{ _('Condition check') }}</span>
                         {% if r.condition_done %}
-                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.condition_done.strftime('%Y-%m-%d') }}</span>
-                        <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.condition_check_id) }}" aria-label="View condition check for room {{ r.code }}" title="View check"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
-                        {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='condition') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>Start check</a>
+                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.condition_done|sast('%Y-%m-%d') }}</span>
+                        <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.condition_check_id) }}" aria-label="{{ _('View condition check for room') }} {{ r.code }}" title="{{ _('View check') }}"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
+                        {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='condition') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>{{ _('Start check') }}</a>
                         {% else %}{{ status_badge('stale') }}{% endif %}
                     </td>
                     <td class="schedule-result-cell">
-                        <span class="schedule-mobile-label">Inspection</span>
+                        <span class="schedule-mobile-label">{{ _('Inspection') }}</span>
                         {% if r.inspection_done %}
-                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.inspection_done.strftime('%Y-%m-%d') }}</span>
-                        <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.inspection_check_id) }}" aria-label="View inspection for room {{ r.code }}" title="View inspection"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
-                        {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='inspection') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>Start inspection</a>
+                        {{ status_badge('DONE') }} <span class="schedule-result-date">{{ r.inspection_done|sast('%Y-%m-%d') }}</span>
+                        <a class="icon-btn schedule-view-btn" href="{{ url_for('checks.check_report', check_id=r.inspection_check_id) }}" aria-label="{{ _('View inspection for room') }} {{ r.code }}" title="{{ _('View inspection') }}"><svg aria-hidden="true"><use href="#i-eye"/></svg></a>
+                        {% elif can_write %}<a class="btn small" href="{{ url_for('checks.check_form', code=r.code, type='inspection') }}"><svg aria-hidden="true"><use href="#i-play"/></svg>{{ _('Start inspection') }}</a>
                         {% else %}{{ status_badge('stale') }}{% endif %}
                     </td>
                 </tr>
@@ -118,7 +118,7 @@
                 <tr class="table-empty-row"><td colspan="5">
                     <div class="empty-state empty-state-table" role="status">
                         <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
-                        <div class="empty-state-copy"><strong>No rooms to show</strong><p>Rooms will appear here when they are available for checks and inspections.</p></div>
+                        <div class="empty-state-copy"><strong>{{ _('No rooms to show') }}</strong><p>{{ _('Rooms will appear here when they are available for checks and inspections.') }}</p></div>
                     </div>
                 </td></tr>
             {% endfor %}

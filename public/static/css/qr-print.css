@@ -3,7 +3,7 @@
 .label-card h1 { margin: 0; font-size: 28pt; }
 .label-card p { margin: 2mm 0 0; font-size: 11pt; }
 @media print {
-    .sidebar, .topbar, .app-header, .no-print, .flashes { display: none !important; }
+    .sidebar, .app-header, .no-print, .flashes { display: none !important; }
     .label-card { margin: 0; }
     .shell-main { margin: 0; }
     .qr-grid { gap: 8mm; }

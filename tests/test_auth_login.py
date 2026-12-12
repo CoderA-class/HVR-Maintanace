@@ -90,6 +90,13 @@ class LoginFlowTests(unittest.TestCase):
         page = self.client.get(response.headers["Location"])
         self.assertIn("Your session expired. Please try again.", page.get_data(as_text=True))
 
+    def test_non_ascii_csrf_token_returns_expired_session_instead_of_server_error(self):
+        response = self.client.post("/login", data={"_csrf": "é"})
+
+        self.assertEqual(response.status_code, 302)
+        page = self.client.get(response.headers["Location"])
+        self.assertIn("Your session expired. Please try again.", page.get_data(as_text=True))
+
     def test_successful_login_uses_requested_local_destination(self):
         user = {
             "user_id": 7,
@@ -117,6 +124,32 @@ class LoginFlowTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/rooms")
+
+    def test_successful_login_rejects_control_characters_in_next(self):
+        user = {
+            "user_id": 7,
+            "username": "tester",
+            "full_name": "Test User",
+            "password_hash": generate_password_hash("correct-password"),
+            "is_active": True,
+            "role": "STAFF",
+        }
+        with (
+            patch("app.routes.auth._find_user", return_value=user),
+            patch("app.routes.auth.execute"),
+            patch("app.routes.auth._audit"),
+        ):
+            response = self.client.post(
+                "/login",
+                data={
+                    "_csrf": self.csrf_token,
+                    "username": "tester",
+                    "password": "correct-password",
+                    "next": "/rooms\nmalicious",
+                },
+            )
+
+        self.assertEqual(response.headers["Location"], "/dashboard")
 
     def test_login_failures_do_not_lock_out_the_account(self):
         user = {

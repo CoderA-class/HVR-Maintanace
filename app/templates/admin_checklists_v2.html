@@ -55,7 +55,7 @@
         </div>
         <details class="checklist-preview">
             <summary>How staff see this</summary>
-            <div class="staff-check-preview">{% for category, grouped in inspection_items|groupby('category') %}{% set active_group = grouped|selectattr('is_active')|list %}{% if active_group %}<section><h3>{{ category }}</h3>{% for item in active_group %}<article><strong>{{ item.name }}</strong><div><span class="choice">Yes</span><span class="choice">No</span><span class="choice">N/A</span></div></article>{% endfor %}</section>{% endif %}{% else %}<p class="muted">No inspection items yet.</p>{% endfor %}</div>
+            <div class="staff-check-preview">{% for category, grouped in inspection_items|groupby('category') %}{% set active_group = grouped|selectattr('is_active')|list %}{% if active_group %}<section><h3>{{ category }}</h3>{% for item in active_group %}<article><strong>{{ item.name }}</strong><div><span class="choice">Pass</span><span class="choice">Fail</span><span class="choice">Not applicable</span></div></article>{% endfor %}</section>{% endif %}{% else %}<p class="muted">No inspection items yet.</p>{% endfor %}</div>
         </details>
         {% if inspection_items %}
         <div class="checklist-category-list">

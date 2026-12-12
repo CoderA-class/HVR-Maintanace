@@ -30,7 +30,7 @@
                         <td><strong>{{ account.full_name or account.username }}</strong><br><small class="muted">{{ account.username }}</small></td>
                         <td>{{ account.role|title }}</td>
                         <td>{{ status_badge('ACTIVE' if account.is_active else 'INACTIVE') }}</td>
-                        <td>{{ account.last_login_at.strftime('%Y-%m-%d %H:%M') ~ ' UTC' if account.last_login_at else 'Never' }}</td>
+                        <td>{{ account.last_login_at|sast('%Y-%m-%d %H:%M SAST') if account.last_login_at else 'Never' }}</td>
                         <td class="row-actions">
                             <a class="icon-btn user-edit-button" href="{{ url_for('admin.edit_user', user_id=account.user_id) }}"
                                aria-label="Edit {{ account.full_name or account.username }}" title="Edit user">

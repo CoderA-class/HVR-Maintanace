@@ -26,7 +26,7 @@ A mobile-friendly web app for managing room checks, inspections, inventory and m
 **Security**
 - Role-based access (Admin and Staff)
 - CSRF protection on every form
-- Password hashing, login lockout after repeated failures, and a constant-time check for unknown users
+- Password hashing, per-instance request throttling, and a constant-time check for unknown users
 - Strict SVG and image validation on uploads
 - Spreadsheet formula injection protection on exports
 - Security headers and secure session cookies
@@ -119,8 +119,13 @@ cp .env.example .env
    ```bash
    python -m scripts.reset_user_password yourname
    ```
-   The reset clears login lockout and invalidates existing sessions without changing the account's role or activation status. Do not insert a plaintext password in SQL Editor; the app requires a Werkzeug password hash.
-4. Sync rooms from the floorplan SVGs: `python -m scripts.sync_locations`
+   The reset clears failed-attempt counters and invalidates existing sessions without changing the account's role or activation status. The app does not lock accounts after repeated failed logins. Do not insert a plaintext password in SQL Editor; the app requires a Werkzeug password hash.
+4. Restore the bundled floors and rooms (including the kitchen):
+   `python -m scripts.restore_bundled_floorplans --dry-run`, then
+   `python -m scripts.restore_bundled_floorplans`. The command only creates
+   missing sections, floors, and locations; it does not restore historical checks,
+   inventory, or occupant assignments. Use `scripts.sync_locations` only when
+   the corresponding floor rows already exist.
 
 More detail is in [`docs/supabase-database.md`](docs/supabase-database.md).
 
@@ -148,7 +153,7 @@ A room counts as done for a period once a submitted check of that type exists wi
 ## Deploy to Vercel
 
 1. In Supabase Storage, create private buckets named `check-images` and `floorplans`.
-2. Apply `supabase/migrations/20261211140600_supabase_storage.sql` to an existing database; `supabase/schema.sql` includes the same provider constraint for new databases.
+2. Apply Supabase migrations in order, including `20261212120000_active_locations_in_status.sql`; `supabase/schema.sql` includes the current view for new databases. Keep `20261211104600_production_readiness.sql` before the storage migration because storage migration updates the provider constraint.
 3. Configure the environment variables above in Vercel. Use the Supabase Transaction pooler URI, set `DATABASE_BACKEND=supabase`, `APP_ENV=production`, `SESSION_COOKIE_SECURE=true`, and `BEHIND_PROXY=true`. The anon key is public; keep the service-role key server-only.
 4. Before deployment, run `python -m scripts.migrate_storage_objects --dry-run` and then `python -m scripts.migrate_storage_objects` from a machine that has both the existing database and local `instance/check-images` files. The migration copies files, updates photo provider values after successful uploads, and retains the local originals for rollback.
 5. Import this repository into Vercel, set region `lhr1` to stay near Supabase `eu-west-2`, and deploy. Static files are served from `public/`; `/healthz` checks database readiness.
@@ -163,5 +168,6 @@ New check photos are resized to JPEG at or below 1920 pixels and uploaded straig
 
 - Legacy local check photos remain under `instance/check-images` until `scripts.migrate_storage_objects` copies them to Supabase Storage.
 - The app can run on SQL Server or Supabase, switched with `DATABASE_BACKEND`.
+- Request throttling is in-memory per application process and resets on restart; it is not shared across Vercel serverless instances. Do not treat it as a cross-instance brute-force control.
 
 See [`docs/check-image-storage.md`](docs/check-image-storage.md) for private bucket setup and existing-file migration.

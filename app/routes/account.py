@@ -7,6 +7,19 @@ from app.routes.auth import _csrf_ok, login_required
 account = Blueprint("account", __name__)
 
 
+@account.post("/account/language")
+@login_required
+def set_language():
+    if not _csrf_ok():
+        abort(400)
+    language = request.form.get("language", "")
+    if language not in {"en", "af"}:
+        abort(400)
+    session["language"] = language
+    flash("Language saved.", "ok")
+    return redirect(url_for("account.home"))
+
+
 @account.route("/account", methods=["GET", "POST"])
 @login_required
 def home():

@@ -1,6 +1,7 @@
 import re
 import secrets
 import time
+import unicodedata
 from functools import wraps
 
 from flask import (
@@ -49,7 +50,13 @@ def _csrf_ok() -> bool:
         or request.headers.get("X-CSRF-Token", "")
         or body.get("_csrf", "")
     )
-    return bool(sent) and secrets.compare_digest(sent, session.get("_csrf", ""))
+    expected = session.get("_csrf", "")
+    return (
+        isinstance(sent, str)
+        and bool(sent)
+        and isinstance(expected, str)
+        and secrets.compare_digest(sent.encode("utf-8"), expected.encode("utf-8"))
+    )
 
 
 @auth.app_context_processor
@@ -58,7 +65,12 @@ def _inject_csrf():
 
 
 def _safe_next(target: str | None) -> str:
-    if target and target.startswith("/") and not target.startswith(("//", "/\\")):
+    if (
+        target
+        and target.startswith("/")
+        and not target.startswith(("//", "/\\"))
+        and not any(unicodedata.category(char) == "Cc" for char in target)
+    ):
         return target
     return url_for("dashboard.index")
 
@@ -185,8 +197,6 @@ def login():
                 flash("You signed in successfully.", "ok")
                 return redirect(_safe_next(next_url))
             else:
-                previous_failures = max(0, int(user.get("failed_attempts") or 0))
-                time.sleep(min(2.0, 0.125 * (2 ** min(previous_failures, 4))))
                 execute(
                     """
                     UPDATE dbo.users

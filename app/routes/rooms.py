@@ -216,6 +216,7 @@ def _all_rooms() -> list[dict]:
         FROM dbo.locations l
         JOIN dbo.floors f   ON f.floor_id = l.floor_id
         JOIN dbo.sections s ON s.section_id = f.section_id
+        WHERE l.is_active = 1
         ORDER BY s.sort_order, f.sort_order, l.code
         """
     )

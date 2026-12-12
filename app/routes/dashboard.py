@@ -1,6 +1,8 @@
 import hashlib
 import re
 from pathlib import Path
+from functools import lru_cache
+from time import monotonic
 
 from flask import (
     Blueprint,
@@ -32,6 +34,11 @@ dashboard = Blueprint("dashboard", __name__)
 FLOORPLAN_KEY = re.compile(r"[A-Za-z0-9_-]{1,60}\Z")
 
 
+@lru_cache(maxsize=256)
+def _cached_floorplan_info(bucket: str, object_path: str, cache_slot: int):
+    return object_info(bucket, object_path)
+
+
 def _floorplan_path(svg_key: str) -> Path | None:
     if not FLOORPLAN_KEY.fullmatch(svg_key):
         return None
@@ -56,9 +63,10 @@ def index():
         path = _floorplan_path(svg_key)
         if storage_configured():
             try:
-                info = object_info(
+                info = _cached_floorplan_info(
                     current_app.config["SUPABASE_FLOORPLANS_BUCKET"],
                     f"{svg_key}.svg",
+                    int(monotonic() // 300),
                 )
             except StorageServiceError:
                 current_app.logger.exception("Could not check the floorplan version in Storage")

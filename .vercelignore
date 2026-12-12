@@ -1,2 +1,2 @@
-# This file only configures Ruff; use the locked runtime dependencies in requirements.txt.
+# Ruff configuration is only needed during development, not in the Vercel deployment bundle.
 pyproject.toml

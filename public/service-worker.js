@@ -51,7 +51,7 @@ self.addEventListener('fetch', event => {
         );
         return;
     }
-    if (url.pathname.startsWith('/static/')) {
+    if (url.pathname.startsWith('/static/') || url.pathname.startsWith('/assets/')) {
         event.respondWith(
             caches.open(CACHE_NAME).then(async cache => {
                 const cached = await cache.match(request);

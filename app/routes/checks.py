@@ -24,6 +24,7 @@ from app.compliance import compliance_rows
 from app.db import DB_INTEGRITY_ERROR_TYPES, query_all, query_one, transaction
 from app.helpers import audit, get_room
 from app.periods import CONDITION, INSPECTION, LABELS, period, today_utc
+from app.periods import format_sast
 from app.services.check_image_service import (
     MAX_CHECK_IMAGES,
     CheckImageStorageError,
@@ -447,14 +448,19 @@ def check_form(code: str):
                     _, note = answers[it["id"]]
                     cur.execute(
                         "INSERT INTO dbo.tickets "
-                        "(location_id, title, description, status, created_at, reported_by, created_by) "
-                        "VALUES (?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ?)",
+                        "(location_id, check_id, title, description, status, created_at, reported_by, created_by) "
+                        "SELECT ?, ?, ?, ?, 'OPEN', SYSUTCDATETIME(), ?, ? "
+                        "WHERE NOT EXISTS (SELECT 1 FROM dbo.tickets "
+                        "WHERE location_id = ? AND title = ? AND status IN ('OPEN', 'IN_PROGRESS'))",
                         (
                             room["location_id"],
+                            check_id,
                             f"Inspection failed: {it['name']}"[:150],
                             note,
                             session.get("user_id"),
                             session.get("user_id"),
+                            room["location_id"],
+                            f"Inspection failed: {it['name']}"[:150],
                         ),
                     )
             for image in stored_images:
@@ -752,7 +758,7 @@ def _check_pdf(check, answers, inventory, label) -> bytes:
         Paragraph(_pdf_text(f"{label} report - Check #{check['check_id']}"), styles["ReportMeta"]),
         Spacer(1, 8),
     ]
-    submitted = check["submitted_at"].strftime("%Y-%m-%d %H:%M UTC")
+    submitted = format_sast(check["submitted_at"], "%Y-%m-%d %H:%M SAST")
     metadata = [
         [
             cell("Room"),

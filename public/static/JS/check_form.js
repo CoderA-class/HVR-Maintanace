@@ -4,6 +4,34 @@
 
     const progress = document.getElementById('check-progress');
     const progressLabel = document.getElementById('check-progress-label');
+    form.querySelectorAll('[data-mark-section-good]').forEach(button => {
+        button.addEventListener('click', () => {
+            button.closest('section')?.querySelectorAll(
+                '.inspection-choice.pass input[type="radio"], .condition-choice.good input[type="radio"]'
+            )
+                .forEach(input => {
+                    input.checked = true;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+        });
+    });
+
+    form.querySelector('[data-next-unanswered]')?.addEventListener('click', () => {
+        let target = [...form.querySelectorAll('.check-item')].find(item => {
+            const radios = item.querySelectorAll('input[type="radio"]');
+            if (radios.length && ![...radios].some(input => input.checked)) return true;
+            return [...item.querySelectorAll('[required]')].some(input => !input.value.trim());
+        });
+        target ||= [...form.querySelectorAll('[data-signature-pad]')]
+            .find(canvas => !canvas._signatureState?.isSigned())?.closest('.signature-field');
+        target ||= [...form.querySelectorAll('[required]')].find(input => !input.value.trim());
+        if (!target) {
+            window.HVRToast?.('All required items are complete.', 'success');
+            return;
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.querySelector('input, button, canvas')?.focus({ preventScroll: true });
+    });
     function syncInspectionNotes() {
         form.querySelectorAll('.inspection-item').forEach(item => {
             const selected = item.querySelector('input[type="radio"]:checked');

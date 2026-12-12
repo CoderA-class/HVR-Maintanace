@@ -6,12 +6,13 @@ The new password is typed at a hidden prompt and only its hash is stored.
 """
 
 import argparse
+import atexit
 import getpass
 import sys
 
 from werkzeug.security import generate_password_hash
 
-from app.db import execute, query_one
+from app.db import close_pool, execute, query_one
 
 MIN_LENGTH = 10
 MAX_LENGTH = 1024
@@ -58,4 +59,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    atexit.register(close_pool)
     sys.exit(main())

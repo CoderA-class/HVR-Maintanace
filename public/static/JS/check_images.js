@@ -12,6 +12,7 @@
     const canEditFiles = typeof DataTransfer !== 'undefined';
     let previewUrls = [];
     let pendingPreparation = 0;
+    let uploadIndex = 0;
 
     function assignFiles(input, files) {
         const transfer = new DataTransfer();
@@ -46,6 +47,7 @@
     function renderPreviews() {
         previewUrls.forEach(url => URL.revokeObjectURL(url));
         previewUrls = [];
+        uploadIndex = 0;
         previews.replaceChildren();
 
         const files = inputs.flatMap(input => filesByInput.get(input) || []);
@@ -73,6 +75,7 @@
             selected.forEach((file, index) => {
                 const card = document.createElement('article');
                 card.className = 'check-image-preview';
+                card.dataset.uploadIndex = String(uploadIndex++);
                 if (file.type.startsWith('image/')) {
                     const image = document.createElement('img');
                     const url = URL.createObjectURL(file);
@@ -81,6 +84,22 @@
                     image.alt = '';
                     card.append(image);
                 }
+                const uploadProgress = document.createElement('progress');
+                uploadProgress.className = 'check-image-upload-progress';
+                uploadProgress.max = 100;
+                uploadProgress.value = 0;
+                uploadProgress.hidden = true;
+                uploadProgress.setAttribute('aria-label', `Upload progress for image ${index + 1}`);
+                const uploadStatus = document.createElement('span');
+                uploadStatus.className = 'check-image-upload-status';
+                uploadStatus.setAttribute('role', 'status');
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn small check-image-retry';
+                retry.textContent = 'Retry upload';
+                retry.hidden = true;
+                retry.addEventListener('click', () => form.requestSubmit());
+                card.append(uploadProgress, uploadStatus, retry);
 
                 if (canEditFiles) {
                     const remove = document.createElement('button');

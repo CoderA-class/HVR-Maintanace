@@ -1,6 +1,5 @@
-from concurrent.futures import ThreadPoolExecutor
-
 from app.db import query_all, query_one
+from app.periods import local_midnight_utc, sast_datetime, today_utc
 
 
 def get_floors() -> list[dict]:
@@ -47,7 +46,7 @@ def _last_checks_by_type(location_id: int) -> tuple[dict | None, dict | None, di
 
 
 def _format_date(value) -> str | None:
-    return value.strftime("%Y-%m-%d") if value else None
+    return sast_datetime(value).strftime("%Y-%m-%d") if value else None
 
 
 def get_room_detail(code: str) -> dict | None:
@@ -59,7 +58,7 @@ def get_room_detail(code: str) -> dict | None:
         JOIN dbo.floors f   ON f.floor_id = l.floor_id
         JOIN dbo.sections s ON s.section_id = f.section_id
         LEFT JOIN dbo.vw_location_status v ON v.location_id = l.location_id
-        WHERE l.code = ?
+        WHERE l.code = ? AND l.is_active = 1
         """,
         (code,),
     )
@@ -68,71 +67,58 @@ def get_room_detail(code: str) -> dict | None:
 
     location_id = location["location_id"]
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        checks_future = executor.submit(_last_checks_by_type, location_id)
-        tickets_future = executor.submit(
-            query_all,
-            "SELECT title, status FROM dbo.tickets "
-            "WHERE location_id = ? AND status IN ('OPEN','IN_PROGRESS') "
-            "ORDER BY created_at DESC",
-            (location_id,),
-        )
-        last_condition, last_inspection, latest_check = checks_future.result()
-
-        condition_id = last_condition["check_id"] if last_condition else None
-        inspection_id = last_inspection["check_id"] if last_inspection else None
-        latest_check_id = latest_check["check_id"] if latest_check else None
-
-        condition_future = (
-            executor.submit(
-                query_all,
-                """
-                SELECT ci.name AS item, cs.name AS state
-                FROM dbo.check_condition_results r
-                JOIN dbo.condition_items ci  ON ci.condition_item_id = r.condition_item_id
-                JOIN dbo.condition_states cs ON cs.state_id = r.state_id
-                WHERE r.check_id = ?
-                ORDER BY ci.sort_order, ci.name
-                """,
-                (condition_id,),
-            )
-            if condition_id
-            else None
-        )
-        inspection_future = (
-            executor.submit(
-                query_all,
-                """
-                SELECT ii.name AS item, r.result, r.note
-                FROM dbo.inspection_results r
-                JOIN dbo.inspection_items ii ON ii.inspection_item_id = r.inspection_item_id
-                WHERE r.check_id = ?
-                ORDER BY ii.sort_order, ii.name
-                """,
-                (inspection_id,),
-            )
-            if inspection_id
-            else None
-        )
-        inventory_future = executor.submit(
-            query_all,
+    last_condition, last_inspection, latest_check = _last_checks_by_type(location_id)
+    condition_id = last_condition["check_id"] if last_condition else None
+    inspection_id = last_inspection["check_id"] if last_inspection else None
+    latest_check_id = latest_check["check_id"] if latest_check else None
+    condition = (
+        query_all(
             """
-            SELECT it.name AS item, it.description, li.expected_qty AS expected,
-                   r.actual_qty AS actual, r.note
-            FROM dbo.location_inventory li
-            JOIN dbo.item_types it ON it.item_type_id = li.item_type_id
-            LEFT JOIN dbo.check_inventory_results r
-                   ON r.item_type_id = li.item_type_id AND r.check_id = ?
-            WHERE li.location_id = ?
-            ORDER BY it.name
+            SELECT ci.name AS item, cs.name AS state
+            FROM dbo.check_condition_results r
+            JOIN dbo.condition_items ci  ON ci.condition_item_id = r.condition_item_id
+            JOIN dbo.condition_states cs ON cs.state_id = r.state_id
+            WHERE r.check_id = ?
+            ORDER BY ci.sort_order, ci.name
             """,
-            (latest_check_id, location_id),
+            (condition_id,),
         )
-
-        condition = condition_future.result() if condition_future else []
-        inspection = inspection_future.result() if inspection_future else []
-        inventory = inventory_future.result()
-        tickets = tickets_future.result()
+        if condition_id
+        else []
+    )
+    inspection = (
+        query_all(
+            """
+            SELECT ii.name AS item, r.result, r.note
+            FROM dbo.inspection_results r
+            JOIN dbo.inspection_items ii ON ii.inspection_item_id = r.inspection_item_id
+            WHERE r.check_id = ?
+            ORDER BY ii.sort_order, ii.name
+            """,
+            (inspection_id,),
+        )
+        if inspection_id
+        else []
+    )
+    inventory = query_all(
+        """
+        SELECT it.name AS item, it.description, li.expected_qty AS expected,
+               r.actual_qty AS actual, r.note
+        FROM dbo.location_inventory li
+        JOIN dbo.item_types it ON it.item_type_id = li.item_type_id
+        LEFT JOIN dbo.check_inventory_results r
+               ON r.item_type_id = li.item_type_id AND r.check_id = ?
+        WHERE li.location_id = ?
+        ORDER BY it.name
+        """,
+        (latest_check_id, location_id),
+    )
+    tickets = query_all(
+        "SELECT title, status FROM dbo.tickets "
+        "WHERE location_id = ? AND status IN ('OPEN','IN_PROGRESS') "
+        "ORDER BY created_at DESC",
+        (location_id,),
+    )
 
     return {
         "room": location["code"],
@@ -182,10 +168,11 @@ def _get_dashboard_stats() -> dict:
 
 
 def _get_monthly_checks() -> tuple[list[dict], str]:
+    current_month = today_utc().replace(day=1)
     rows = query_all(
         """
         ;WITH month_bounds AS (
-            SELECT DATEFROMPARTS(YEAR(SYSUTCDATETIME()), MONTH(SYSUTCDATETIME()), 1) AS current_month
+            SELECT ? AS current_month
         ),
         month_series AS (
             SELECT current_month AS month_start
@@ -207,7 +194,8 @@ def _get_monthly_checks() -> tuple[list[dict], str]:
         GROUP BY months.month_start
         ORDER BY months.month_start
         OPTION (MAXRECURSION 6)
-        """
+        """,
+        (local_midnight_utc(current_month),),
     )
     maximum = max(
         (max(row["inspections"], row["condition_checks"]) for row in rows),
@@ -217,7 +205,7 @@ def _get_monthly_checks() -> tuple[list[dict], str]:
     for row in rows:
         inspections = row["inspections"]
         condition_checks = row["condition_checks"]
-        month_start = row["month_start"]
+        month_start = sast_datetime(row["month_start"])
         chart.append(
             {
                 "label": month_start.strftime("%b"),
@@ -240,10 +228,8 @@ def _get_monthly_checks() -> tuple[list[dict], str]:
 def _get_recent_reports() -> list[dict]:
     return query_all(
         """
-        SELECT TOP 4 report_type, record_id, submitted_at, room, summary,
-                    status, person
-        FROM (
-            SELECT c.check_type AS report_type, c.check_id AS record_id,
+        WITH recent_checks AS (
+            SELECT TOP 4 c.check_type AS report_type, c.check_id AS record_id,
                    c.submitted_at, l.code AS room,
                    COALESCE(NULLIF(LTRIM(RTRIM(c.notes)), ''),
                        CASE c.check_type WHEN 'INSPECTION' THEN 'Inspection completed'
@@ -252,10 +238,10 @@ def _get_recent_reports() -> list[dict]:
             FROM dbo.checks c
             JOIN dbo.locations l ON l.location_id = c.location_id
             WHERE c.status = 'SUBMITTED'
-
-            UNION ALL
-
-            SELECT 'TICKET' AS report_type, t.ticket_id AS record_id,
+            ORDER BY c.submitted_at DESC, c.check_id DESC
+        ),
+        recent_tickets AS (
+            SELECT TOP 4 'TICKET' AS report_type, t.ticket_id AS record_id,
                    t.created_at AS submitted_at, l.code AS room,
                    CONCAT(
                        t.title,
@@ -268,6 +254,13 @@ def _get_recent_reports() -> list[dict]:
             FROM dbo.tickets t
             JOIN dbo.locations l ON l.location_id = t.location_id
             LEFT JOIN dbo.users u ON u.user_id = t.created_by
+            ORDER BY t.created_at DESC, t.ticket_id DESC
+        )
+        SELECT TOP 4 report_type, record_id, submitted_at, room, summary, status, person
+        FROM (
+            SELECT * FROM recent_checks
+            UNION ALL
+            SELECT * FROM recent_tickets
         ) AS reports
         ORDER BY submitted_at DESC, record_id DESC
         """
@@ -275,37 +268,10 @@ def _get_recent_reports() -> list[dict]:
 
 
 def get_dashboard_data(is_admin: bool) -> dict:
-    if not is_admin:
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            floors_future = executor.submit(get_floors)
-            stats_future = executor.submit(_get_dashboard_stats)
-            monthly_future = executor.submit(_get_monthly_checks)
-            floors = floors_future.result()
-            stats = stats_future.result()
-            monthly_checks, monthly_checks_description = monthly_future.result()
-        floor_map = {
-            f"{floor['section_code']}|{floor['level_code']}": floor["svg_key"] for floor in floors
-        }
-        return {
-            "floors": floors,
-            "floor_map": floor_map,
-            "can_check": True,
-            "stats": stats,
-            "monthly_checks": monthly_checks,
-            "monthly_checks_description": monthly_checks_description,
-            "recent_reports": [],
-        }
-
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        floors_future = executor.submit(get_floors)
-        stats_future = executor.submit(_get_dashboard_stats)
-        monthly_future = executor.submit(_get_monthly_checks)
-        reports_future = executor.submit(_get_recent_reports)
-
-        floors = floors_future.result()
-        stats = stats_future.result()
-        monthly_checks, monthly_checks_description = monthly_future.result()
-        recent_reports = reports_future.result()
+    floors = get_floors()
+    stats = _get_dashboard_stats()
+    monthly_checks, monthly_checks_description = _get_monthly_checks()
+    recent_reports = _get_recent_reports() if is_admin else []
 
     floor_map = {
         f"{floor['section_code']}|{floor['level_code']}": floor["svg_key"] for floor in floors

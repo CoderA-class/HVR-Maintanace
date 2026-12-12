@@ -6,6 +6,7 @@
     const sessionNotice = document.getElementById('check-session-notices');
     const sessionList = document.getElementById('check-session-list');
     const form = document.querySelector('form[data-offline-form]');
+    const recordStatus = form?.querySelector('[data-record-sync-status]');
     const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const excludedDraftFields = new Set([
         '_csrf', 'offline_user_id', 'offline_draft_id', 'offline_submission_id',
@@ -34,6 +35,12 @@
         if (!statusNotice) return;
         statusNotice.textContent = message;
         statusNotice.hidden = !message;
+    }
+
+    function setRecordStatus(state, message) {
+        if (!recordStatus) return;
+        recordStatus.dataset.state = state;
+        recordStatus.textContent = message;
     }
 
     function notifyToast(message, kind = 'info') {
@@ -66,6 +73,43 @@
         return data;
     }
 
+    function uploadCheckPhoto(uploadUrl, apiKey, blob, onProgress) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', uploadUrl);
+            xhr.withCredentials = false;
+            xhr.setRequestHeader('apikey', apiKey);
+            xhr.setRequestHeader('Authorization', `Bearer ${apiKey}`);
+            xhr.setRequestHeader('Content-Type', 'image/jpeg');
+            xhr.setRequestHeader('x-upsert', 'false');
+            xhr.upload.addEventListener('progress', event => {
+                if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+            });
+            xhr.addEventListener('load', () => {
+                if (xhr.status >= 200 && xhr.status < 300) resolve();
+                else reject(new Error('A photo could not be uploaded. Check your connection and try again.'));
+            });
+            xhr.addEventListener('error', () => reject(new Error('A photo could not be uploaded. Check your connection and try again.')));
+            xhr.addEventListener('abort', () => reject(new Error('A photo upload was cancelled.')));
+            xhr.send(blob);
+        });
+    }
+
+    function setPhotoUploadState(index, state, message, progress) {
+        const card = form?.querySelector(`.check-image-preview[data-upload-index="${index}"]`);
+        if (!card) return;
+        const bar = card.querySelector('.check-image-upload-progress');
+        const label = card.querySelector('.check-image-upload-status');
+        const retry = card.querySelector('.check-image-retry');
+        if (bar) {
+            bar.hidden = false;
+            if (progress !== undefined) bar.value = progress;
+            bar.dataset.state = state;
+        }
+        if (label) label.textContent = message;
+        if (retry) retry.hidden = state !== 'failed';
+    }
+
     async function prepareCheckImageEntries(entries, submissionId) {
         const imageNames = new Set(['check_images', 'check_images_camera']);
         const images = entries.filter(entry => imageNames.has(entry.name)
@@ -91,20 +135,16 @@
             if (!response.ok) throw new Error(result.error || 'Photo storage could not prepare the upload.');
             if (!result.enabled) return null;
 
-            const uploaded = await fetch(result.upload_url, {
-                method: 'PUT',
-                headers: {
-                    'apikey': result.api_key,
-                    'Authorization': `Bearer ${result.api_key}`,
-                    'Content-Type': 'image/jpeg',
-                    'x-upsert': 'false',
-                },
-                body: image.value,
-                mode: 'cors',
-                credentials: 'omit',
-                cache: 'no-store',
-            });
-            if (!uploaded.ok) throw new Error('A photo could not be uploaded. Check your connection and try again.');
+            setPhotoUploadState(imageIndex, 'uploading', 'Uploading · 0%', 0);
+            try {
+                await uploadCheckPhoto(result.upload_url, result.api_key, image.value, percent => {
+                    setPhotoUploadState(imageIndex, 'uploading', `Uploading · ${percent}%`, percent);
+                });
+            } catch (error) {
+                setPhotoUploadState(imageIndex, 'failed', 'Upload failed. Retry the submission.', 0);
+                throw error;
+            }
+            setPhotoUploadState(imageIndex, 'complete', 'Upload complete', 100);
             paths.push(result.storage_path);
         }
         return paths;
@@ -183,7 +223,7 @@
                         : pending.state === 'needs-login'
                             ? 'Waiting for you to sign in again.'
                             : 'Saved on this device; waiting to sync.'
-                    : `In progress · saved ${new Date(draft.updatedAt).toLocaleString()}`;
+                    : `In progress · saved ${new Date(draft.updatedAt).toLocaleString('en-ZA', { timeZone: 'Africa/Johannesburg' })}`;
                 detail.append(title, state);
 
                 const resume = document.createElement('a');
@@ -198,6 +238,14 @@
         }
 
         const userOutbox = allOutbox.filter(item => String(item.userId) === String(userId));
+        if (recordStatus && activeDraftId) {
+            const current = outboxById.get(activeDraftId);
+            if (current?.state === 'needs-review') setRecordStatus('review', 'Needs review');
+            else if (current?.state === 'needs-login') setRecordStatus('review', 'Sign in to sync');
+            else if (current) setRecordStatus(syncing ? 'syncing' : 'queued', syncing ? 'Syncing' : 'Queued to sync');
+            else if (await storage.get('drafts', activeDraftId)) setRecordStatus('saved', 'Saved on this device');
+            else setRecordStatus('draft', 'Not saved yet');
+        }
         if (!navigator.onLine) {
             const count = userOutbox.length;
             setNotice(count
@@ -268,6 +316,7 @@
             updatedAt: Date.now(),
         };
         await storage.put('drafts', draft);
+        setRecordStatus('saved', 'Saved on this device');
         if (!existing) notifyToast('Draft saved on this device.', 'success');
         if (sessionList) await refreshDashboard();
     }
@@ -508,6 +557,7 @@
             updatedAt: Date.now(),
         };
         await storage.put('outbox', item);
+        setRecordStatus('queued', 'Queued to sync');
         setNotice('Saved on this device. It will sync automatically when you reconnect.');
         notifyToast(existing
             ? 'The saved record is queued and will sync when you reconnect.'

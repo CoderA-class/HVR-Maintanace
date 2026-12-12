@@ -9,10 +9,8 @@ def get_tickets(show: str) -> tuple[list[dict], str]:
     if show == "active":
         where = "WHERE t.status IN ('OPEN','IN_PROGRESS')"
     elif show in STATUSES:
-        where, params = (
-            "WHERE t.status = ?",
-            ("CLOSED" if show == "DONE" else show,),
-        )
+        where = "WHERE t.status IN ('CLOSED', 'RESOLVED')" if show == "DONE" else "WHERE t.status = ?"
+        params = () if show == "DONE" else (show,)
     else:
         show = "all"
 

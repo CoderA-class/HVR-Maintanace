@@ -16,5 +16,5 @@
     'INACTIVE': ('expired', 'Inactive', 'clock')
 } -%}
 {%- set badge = badges.get(key|string, ('expired', key|string|replace('_', ' ')|title, 'clock')) -%}
-<span class="badge {{ badge[0] }}">{% if badge[2] %}<svg aria-hidden="true"><use href="#i-{{ badge[2] }}"/></svg>{% endif %}{{ badge[1] }}</span>
+<span class="badge {{ badge[0] }}">{% if badge[2] %}<svg aria-hidden="true"><use href="#i-{{ badge[2] }}"/></svg>{% endif %}{{ _(badge[1]) }}</span>
 {%- endmacro %}

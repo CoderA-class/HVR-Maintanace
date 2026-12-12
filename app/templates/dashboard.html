@@ -3,10 +3,6 @@
 
 {% block title %}Dashboard | HVR Maintenance{% endblock %}
 
-{% block page_head %}
-<link rel="stylesheet" href="{{ static_asset('css/dashboard.css') }}">
-{% endblock %}
-
 {% block page %}
 <div class="page dashboard-page">
 <div class="dash"
@@ -20,73 +16,73 @@
      data-qr-label-url="{{ url_for('rooms.qr_label', code='__ROOM__') }}">
 
     <div id="dashboard-refresh-status" class="dashboard-refresh-status" role="status" aria-live="polite" hidden>
-        <span class="refresh-spinner" aria-hidden="true"></span><span>Refreshing room status</span>
+        <span class="refresh-spinner" aria-hidden="true"></span><span>{{ _('Refreshing room status') }}</span>
     </div>
 
-    <section class="mobile-dashboard-stats" aria-label="Summary statistics">
+    <section class="mobile-dashboard-stats" aria-label="{{ _('Summary statistics') }}">
         <div class="mobile-dashboard-stat">
             <svg aria-hidden="true"><use href="#i-inspect"/></svg>
-            <strong>{{ stats.inspections }}</strong><span>Inspections</span>
+            <strong>{{ stats.inspections }}</strong><span>{{ _('Inspections') }}</span>
         </div>
         <div class="mobile-dashboard-stat">
             <svg aria-hidden="true"><use href="#i-clipboard-check"/></svg>
-            <strong>{{ stats.condition_checks }}</strong><span>Condition checks</span>
+            <strong>{{ stats.condition_checks }}</strong><span>{{ _('Condition checks') }}</span>
         </div>
         <div class="mobile-dashboard-stat">
             <svg aria-hidden="true"><use href="#i-wrench"/></svg>
-            <strong>{{ stats.open_maintenance }}</strong><span>Active requests</span>
+            <strong>{{ stats.open_maintenance }}</strong><span>{{ _('Active requests') }}</span>
         </div>
         <div class="mobile-dashboard-stat">
             <svg aria-hidden="true"><use href="#i-bed"/></svg>
-            <strong>{{ stats.active_rooms }}</strong><span>Rooms</span>
+            <strong>{{ stats.active_rooms }}</strong><span>{{ _('Rooms') }}</span>
         </div>
     </section>
 
-    <span id="status-warning" class="warn-chip" role="status" hidden>Room status unavailable</span>
+    <span id="status-warning" class="warn-chip" role="status" hidden>{{ _('Room status unavailable') }}</span>
 
-    <section id="check-session-notices" class="check-session-notices" aria-label="Checks in progress" hidden>
+    <section id="check-session-notices" class="check-session-notices" aria-label="{{ _('Checks in progress') }}" hidden>
         <div class="check-session-heading">
             <span class="check-session-icon"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
             <div>
-                <h2>Work in progress</h2>
+                <h2>{{ _('Work in progress') }}</h2>
             </div>
         </div>
         <div id="check-session-list" class="check-session-list"></div>
     </section>
 
     <div class="dash-workspace">
-        <aside class="dashboard-summary" aria-label="Dashboard summary">
+        <aside class="dashboard-summary" aria-label="{{ _('Dashboard summary') }}">
             <section class="dashboard-activity" aria-labelledby="check-activity-title">
                 <div class="dashboard-card-heading">
                     <div>
-                        <h2 id="check-activity-title">Checks completed</h2>
+                        <h2 id="check-activity-title">{{ _('Checks completed') }}</h2>
                     </div>
-                    <span class="dashboard-period">6 months</span>
+                    <span class="dashboard-period">{{ _('6 months') }}</span>
                 </div>
                 <div class="dashboard-stats">
                     <div class="dashboard-stat">
                         <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-inspect"/></svg></span>
-                        <span><strong>{{ stats.inspections }}</strong><small>Inspections</small></span>
+                        <span><strong>{{ stats.inspections }}</strong><small>{{ _('Inspections') }}</small></span>
                     </div>
                     <div class="dashboard-stat">
                         <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-clipboard-check"/></svg></span>
-                        <span><strong>{{ stats.condition_checks }}</strong><small>Condition checks</small></span>
+                        <span><strong>{{ stats.condition_checks }}</strong><small>{{ _('Condition checks') }}</small></span>
                     </div>
                 </div>
                 {% set recent_check_count = monthly_checks|sum(attribute='inspections') + monthly_checks|sum(attribute='condition_checks') %}
                 {% if recent_check_count %}
                 <div class="checks-chart-legend" aria-hidden="true">
-                    <span><i class="chart-key inspection"></i>Inspections</span>
-                    <span><i class="chart-key condition"></i>Condition checks</span>
+                    <span><i class="chart-key inspection"></i>{{ _('Inspections') }}</span>
+                    <span><i class="chart-key condition"></i>{{ _('Condition checks') }}</span>
                 </div>
                 <div class="checks-chart" role="img" aria-label="{{ monthly_checks_description }}">
                     {% for month in monthly_checks %}
                     <div class="checks-chart-month" aria-hidden="true">
                         <div class="checks-chart-bars">
                             <span class="checks-chart-bar inspection" style="--bar-height: {{ month.inspection_height }}%"
-                                  title="{{ month.inspections }} inspections"></span>
+                                  title="{{ month.inspections }} {{ _('inspections') }}"></span>
                             <span class="checks-chart-bar condition" style="--bar-height: {{ month.condition_height }}%"
-                                  title="{{ month.condition_checks }} condition checks"></span>
+                                  title="{{ month.condition_checks }} {{ _('condition checks') }}"></span>
                         </div>
                         <span class="checks-chart-label">{{ month.label }}</span>
                     </div>
@@ -95,7 +91,7 @@
                 {% else %}
                 <div class="empty-state empty-state-compact dashboard-chart-empty" role="status">
                     <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-clipboard-check"/></svg></span>
-                    <div class="empty-state-copy"><strong>No checks in the last six months</strong><p>Completed inspections and condition checks will be charted here.</p></div>
+                    <div class="empty-state-copy"><strong>{{ _('No checks in the last six months') }}</strong><p>{{ _('Completed inspections and condition checks will be charted here.') }}</p></div>
                 </div>
                 {% endif %}
             </section>
@@ -104,37 +100,37 @@
                 <span class="maintenance-summary-heading">
                     <span class="dashboard-stat-icon"><svg aria-hidden="true"><use href="#i-wrench"/></svg></span>
                     <span class="maintenance-summary-copy">
-                        <strong>Maintenance queue</strong>
-                        <small>{% if stats.open_maintenance %}{{ stats.open_maintenance }} active requests{% else %}No active requests{% endif %}</small>
+                        <strong>{{ _('Maintenance queue') }}</strong>
+                        <small>{% if stats.open_maintenance %}{{ stats.open_maintenance }} {{ _('active requests') }}{% else %}{{ _('No active requests') }}{% endif %}</small>
                     </span>
                     <svg class="maintenance-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
                 </span>
                 {% if stats.open_maintenance %}
                 <span class="maintenance-breakdown" aria-hidden="true">
                     <span class="maintenance-status">
-                        <span class="maintenance-status-label"><span>Open</span><strong>{{ stats.open_tickets }}</strong></span>
+                        <span class="maintenance-status-label"><span>{{ _('Open') }}</span><strong>{{ stats.open_tickets }}</strong></span>
                         <span class="maintenance-track"><span class="open" style="width: {{ stats.open_percent }}%"></span></span>
                     </span>
                     <span class="maintenance-status">
-                        <span class="maintenance-status-label"><span>In progress</span><strong>{{ stats.in_progress_tickets }}</strong></span>
+                        <span class="maintenance-status-label"><span>{{ _('In progress') }}</span><strong>{{ stats.in_progress_tickets }}</strong></span>
                         <span class="maintenance-track"><span class="in-progress" style="width: {{ stats.in_progress_percent }}%"></span></span>
                     </span>
                 </span>
                 {% else %}
                 <span class="empty-state empty-state-compact maintenance-empty-state" role="status">
                     <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
-                    <span class="empty-state-copy"><strong>All clear</strong><span>No active maintenance requests.</span></span>
+                    <span class="empty-state-copy"><strong>{{ _('All clear') }}</strong><span>{{ _('No active maintenance requests.') }}</span></span>
                 </span>
                 {% endif %}
             </a>
             <section class="recent-reports" aria-labelledby="recent-reports-title">
                 <div class="recent-reports-heading">
                     <div>
-                        <h2 id="recent-reports-title">Latest reports <span class="recent-reports-count">{{ recent_reports|length }}</span></h2>
+                        <h2 id="recent-reports-title">{{ _('Latest reports') }} <span class="recent-reports-count">{{ recent_reports|length }}</span></h2>
                     </div>
                     <a class="btn small recent-reports-view-all" href="{{ url_for('exports.index') }}"
-                       aria-label="View all reports" title="View all reports">
-                        View all<svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                       aria-label="{{ _('View all reports') }}" title="{{ _('View all reports') }}">
+                        {{ _('View all') }}<svg aria-hidden="true"><use href="#i-arrow"/></svg>
                     </a>
                 </div>
                 <div class="recent-report-list">
@@ -143,21 +139,21 @@
                         <div class="recent-report-topline">
                             <span class="recent-report-type">
                                 <svg aria-hidden="true"><use href="{{ '#i-wrench' if report.report_type == 'TICKET' else ('#i-inspect' if report.report_type == 'INSPECTION' else '#i-clipboard-check') }}"/></svg>
-                                {{ 'Maintenance' if report.report_type == 'TICKET' else ('Inspection' if report.report_type == 'INSPECTION' else 'Condition check') }}
+                                {{ _('Maintenance') if report.report_type == 'TICKET' else (_('Inspection') if report.report_type == 'INSPECTION' else _('Condition check')) }}
                             </span>
-                            <time datetime="{{ report.submitted_at.isoformat() }}">{{ report.submitted_at.strftime('%b %d') }}</time>
+                            <time datetime="{{ report.submitted_at.isoformat() }}Z">{{ report.submitted_at|sast('%b %d') }}</time>
                         </div>
                         <p class="recent-report-summary">{{ report.summary }}</p>
                         <div class="recent-report-footer">
-                            <span>Room {{ report.room }}{% if report.person %} · {{ report.person }}{% endif %}</span>
+                            <span>{{ _('Room') }} {{ report.room }}{% if report.person %} · {{ report.person }}{% endif %}</span>
                             {{ status_badge(report.status) }}
                         </div>
                         {% if report.report_type == 'TICKET' %}
-                        <a class="recent-report-link" href="{{ url_for('maintenance.list_tickets', show=report.status) }}" aria-label="View maintenance report for room {{ report.room }}">
+                        <a class="recent-report-link" href="{{ url_for('maintenance.list_tickets', show=report.status) }}" aria-label="{{ _('View maintenance report for room') }} {{ report.room }}">
                             <svg class="recent-report-view-icon" aria-hidden="true"><use href="#i-eye"/></svg>
                         </a>
                         {% else %}
-                        <a class="recent-report-link" href="{{ url_for('checks.check_report', check_id=report.record_id) }}" aria-label="View {{ report.report_type|lower }} report for room {{ report.room }}">
+                        <a class="recent-report-link" href="{{ url_for('checks.check_report', check_id=report.record_id) }}" aria-label="{{ _('View report for room') }} {{ report.room }}">
                             <svg class="recent-report-view-icon" aria-hidden="true"><use href="#i-eye"/></svg>
                         </a>
                         {% endif %}
@@ -165,7 +161,7 @@
                     {% else %}
                     <div class="empty-state empty-state-compact recent-reports-empty" role="status">
                         <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-file"/></svg></span>
-                        <div class="empty-state-copy"><strong>No reports yet</strong><p>Submitted checks and maintenance reports will appear here.</p></div>
+                        <div class="empty-state-copy"><strong>{{ _('No reports yet') }}</strong><p>{{ _('Submitted checks and maintenance reports will appear here.') }}</p></div>
                     </div>
                     {% endfor %}
                 </div>
@@ -173,24 +169,24 @@
             {% endif %}
         </aside>
 
-        <section class="plan-card" aria-label="Room floorplan">
+        <section class="plan-card" aria-label="{{ _('Room floorplan') }}">
             <div class="plan-toolbar">
                 <div>
-                    <h2>Floorplan</h2>
+                    <h2>{{ _('Floorplan') }}</h2>
                 </div>
                 <div class="plan-controls">
                     <div class="floorplan-area-tabs" role="tablist" aria-label="Floorplan area">
                         <button id="floor-tab-school" type="button" role="tab" class="floorplan-area-tab"
                                 data-area="school" aria-selected="true" aria-controls="plan" tabindex="0">
-                            Floors
+                            {{ _('Floors') }}
                         </button>
                         <button id="floor-tab-kitchen" type="button" role="tab" class="floorplan-area-tab"
                                 data-area="kitchen" aria-selected="false" aria-controls="plan" tabindex="-1">
-                            <svg class="floorplan-area-tab-icon" aria-hidden="true"><use href="#i-chef-hat"/></svg>Kitchen
+                            <svg class="floorplan-area-tab-icon" aria-hidden="true"><use href="#i-chef-hat"/></svg>{{ _('Kitchen') }}
                         </button>
                     </div>
                     <label class="plan-floor-picker" data-school-controls for="school-floor-select">
-                        <span>Floor</span>
+                        <span>{{ _('Floor') }}</span>
                         <select id="school-floor-select">
                             {% for floor in floors %}
                             <option value="{{ floor.section_code }}|{{ floor.level_code }}">
@@ -199,97 +195,114 @@
                             {% endfor %}
                         </select>
                     </label>
-                    <div class="plan-view-controls" role="group" aria-label="Floorplan zoom controls">
-                        <button type="button" class="icon-btn" id="plan-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+                    <div class="plan-view-controls" role="group" aria-label="{{ _('Floorplan zoom controls') }}">
+                        <button type="button" class="icon-btn" id="plan-zoom-out" aria-label="{{ _('Zoom out') }}" title="{{ _('Zoom out') }}">−</button>
                         <output id="plan-zoom-value" aria-live="polite">100%</output>
-                        <button type="button" class="icon-btn" id="plan-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-                        <button type="button" class="btn small" id="plan-zoom-reset">Reset zoom</button>
+                        <button type="button" class="icon-btn" id="plan-zoom-in" aria-label="{{ _('Zoom in') }}" title="{{ _('Zoom in') }}">+</button>
+                        <button type="button" class="btn small" id="plan-zoom-reset">{{ _('Reset zoom') }}</button>
+                    </div>
+                    <div class="plan-view-toggle" role="group" aria-label="{{ _('Room display') }}">
+                        <button type="button" class="btn small" id="plan-map-toggle" aria-pressed="true">{{ _('Map') }}</button>
+                        <button type="button" class="btn small" id="plan-list-toggle" aria-pressed="false">{{ _('Room list') }}</button>
                     </div>
                 </div>
             </div>
+            <form id="room-search-form" class="room-search" role="search">
+                <label for="room-search-input">{{ _('Find a room') }}</label>
+                <input id="room-search-input" type="search" maxlength="80" placeholder="{{ _('Room number or name') }}">
+                <button type="submit" class="btn">{{ _('Find') }}</button>
+                <span id="room-search-status" role="status" aria-live="polite"></span>
+            </form>
+            <ul class="room-status-legend" aria-label="{{ _('Room status legend') }}">
+                <li><span class="legend-cue status-ok" aria-hidden="true">✓</span> {{ _('OK') }}</li>
+                <li><span class="legend-cue status-warn" aria-hidden="true">!</span> {{ _('Attention') }}</li>
+                <li><span class="legend-cue status-bad" aria-hidden="true">×</span> {{ _('Urgent') }}</li>
+                <li><span class="legend-cue status-stale" aria-hidden="true">◷</span> {{ _('Overdue') }}</li>
+            </ul>
             <div id="plan" class="plan" role="tabpanel" aria-labelledby="floor-tab-school"
-                 aria-live="polite" tabindex="0"><div class="skeleton skeleton-floorplan" role="status" aria-label="Loading floorplan"></div></div>
+                 aria-live="polite" tabindex="0"><div class="skeleton skeleton-floorplan" role="status" aria-label="{{ _('Loading floorplan') }}"></div></div>
+            <div id="plan-room-list" class="plan-room-list" aria-label="{{ _('Rooms grouped by floor') }}" hidden></div>
         </section>
     </div>
 
     <dialog id="room-modal" class="modal" aria-labelledby="modal-title">
         <div class="modal-head">
             <div>
-                <h2 id="modal-title">Room</h2>
+                <h2 id="modal-title">{{ _('Room') }}</h2>
                 <p id="modal-occupant" class="muted" hidden></p>
             </div>
             <span id="modal-badge" class="badge"></span>
-            <button type="button" id="modal-close" class="icon-btn" aria-label="Close">
+            <button type="button" id="modal-close" class="icon-btn" aria-label="{{ _('Close') }}">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
             </button>
         </div>
 
-        <p class="muted">Last condition check: <span id="modal-last">-</span> <span id="modal-last-by"></span> &middot; Last inspection: <span id="modal-insp">-</span> <span id="modal-insp-by"></span></p>
+        <p class="muted">{{ _('Last condition check') }}: <span id="modal-last">-</span> <span id="modal-last-by"></span> &middot; {{ _('Last inspection') }}: <span id="modal-insp">-</span> <span id="modal-insp-by"></span></p>
 
         <p id="modal-error" class="form-error" role="alert" hidden></p>
         <div class="room-overview">
             <div class="room-details">
                 <section class="detail-section">
-                    <h3>Inventory &amp; condition</h3>
+                    <h3>{{ _('Inventory & condition') }}</h3>
                     <div id="tab-inventory" class="detail-content"></div>
                 </section>
                 <section class="detail-section">
-                    <h3>Maintenance</h3>
+                    <h3>{{ _('Maintenance') }}</h3>
                     <div id="tab-tickets" class="detail-content"></div>
                 </section>
                 <section class="detail-section">
-                    <h3>Inspection</h3>
+                    <h3>{{ _('Inspection') }}</h3>
                     <div id="tab-inspection" class="detail-content"></div>
                 </section>
             </div>
             <aside class="room-action-panel">
                 <section class="room-qr">
-                    <h3>Room QR code</h3>
+                    <h3>{{ _('Room QR code') }}</h3>
                     <div class="qr-box">
                         <img id="modal-qr" alt="" width="180" height="180" hidden>
-                        <p id="qr-loading" class="skeleton skeleton-qr" role="status" aria-label="Loading QR code"></p>
-                        <p id="qr-error" class="form-error" role="status" hidden>QR code could not be loaded.</p>
-                        <p class="muted">Scan to open this room on a phone.</p>
+                        <p id="qr-loading" class="skeleton skeleton-qr" role="status" aria-label="{{ _('Loading QR code') }}"></p>
+                        <p id="qr-error" class="form-error" role="status" hidden>{{ _('QR code could not be loaded.') }}</p>
+                        <p class="muted">{{ _('Scan to open this room on a phone.') }}</p>
                     </div>
-                    <div class="qr-actions" role="group" aria-label="QR code actions">
+                    <div class="qr-actions" role="group" aria-label="{{ _('QR code actions') }}">
                         <a id="qr-dl-png" class="btn qr-action-button" href="#" download
-                           aria-label="Download QR code as PNG" title="Download PNG">
+                           aria-label="{{ _('Download QR code as PNG') }}" title="{{ _('Download PNG') }}">
                             <svg aria-hidden="true"><use href="#i-download"/></svg>
-                            <span>Download PNG</span>
+                            <span>{{ _('Download PNG') }}</span>
                         </a>
                         <a id="qr-label" class="btn qr-action-button" href="#" target="_blank" rel="noopener"
-                           aria-label="Print room QR label" title="Print label">
+                           aria-label="{{ _('Print room QR label') }}" title="{{ _('Print label') }}">
                             <svg aria-hidden="true"><use href="#i-printer"/></svg>
-                            <span>Print label</span>
+                            <span>{{ _('Print label') }}</span>
                         </a>
                     </div>
                 </section>
-                <div class="modal-actions" role="group" aria-label="Room actions">
+                <div class="modal-actions" role="group" aria-label="{{ _('Room actions') }}">
                     {% if can_check %}
                     <a id="act-check" class="btn room-action-button condition-action"
                        data-url="{{ url_for('checks.check_form', code='__ROOM__', type='condition') }}" href="#"
-                       aria-label="Start condition check" title="Start condition check">
+                       aria-label="{{ _('Start condition check') }}" title="{{ _('Start condition check') }}">
                         <svg aria-hidden="true"><use href="#i-clipboard-check"/></svg>
-                        <span>Condition check</span>
+                        <span>{{ _('Condition check') }}</span>
                     </a>
                     <a id="act-inspect" class="btn room-action-button inspection-action"
                        data-url="{{ url_for('checks.check_form', code='__ROOM__', type='inspection') }}" href="#"
-                       aria-label="Start inspection" title="Start inspection">
+                       aria-label="{{ _('Start inspection') }}" title="{{ _('Start inspection') }}">
                         <svg aria-hidden="true"><use href="#i-inspect"/></svg>
-                        <span>Start inspection</span>
+                        <span>{{ _('Start inspection') }}</span>
                     </a>
                     {% endif %}
                     <a id="act-report" class="btn room-action-button" data-url="{{ url_for('checks.report_problem', code='__ROOM__') }}" href="#"
-                       aria-label="Report a problem" title="Report a problem">
+                       aria-label="{{ _('Report a problem') }}" title="{{ _('Report a problem') }}">
                         <svg aria-hidden="true"><use href="#i-alert"/></svg>
-                        <span>Report a problem</span>
+                        <span>{{ _('Report a problem') }}</span>
                     </a>
                     {% if session.get('role') == 'ADMIN' %}
                     <a id="act-edit-room" class="btn room-action-button modal-edit-room"
                        data-url="{{ url_for('admin.edit_room', code='__ROOM__') }}" href="#"
-                       aria-label="Edit room and inventory" title="Edit room and inventory">
+                       aria-label="{{ _('Edit room and inventory') }}" title="{{ _('Edit room and inventory') }}">
                         <svg aria-hidden="true"><use href="#i-edit"/></svg>
-                        <span>Edit room</span>
+                        <span>{{ _('Edit room') }}</span>
                     </a>
                     {% endif %}
                 </div>

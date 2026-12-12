@@ -7,7 +7,7 @@
 }
 
 :root {
-    color-scheme: light;
+    color-scheme: light dark;
     --ink: #1f2c3d;
     --ink-soft: #344b67;
     --brand: #2f6eaa;
@@ -112,6 +112,82 @@
     --shadow-tabbar: 0 -2px 10px rgba(35, 42, 53, .06);
 }
 
+@media (prefers-color-scheme: dark) {
+    :root {
+        --ink: #e6edf5;
+        --ink-soft: #c4d2e1;
+        --brand: #8abcf0;
+        --brand-soft: #25384d;
+        --canvas: #111827;
+        --surface: #1b2635;
+        --border: #3a4a5d;
+        --text-muted: #b1bfce;
+        --on-accent: #102033;
+        --line: #506176;
+        --control-border: #71849a;
+        --control-border-hover: #9aacc0;
+        --surface-hover: #263648;
+        --surface-hover-strong: #304357;
+        --surface-pressed: #394d62;
+        --surface-subtle: #202e3e;
+        --table-head: #253447;
+        --table-head-ink: #d8e4f0;
+        --table-hover: #223145;
+        --border-empty: #75879b;
+        --segment-surface: #202e3e;
+        --surface-highlight: #263648;
+        --surface-divider: #34465a;
+        --map-area: #202e3e;
+        --map-outline: #6a7d92;
+        --ok: #183b2c;
+        --ok-ink: #a7e4bf;
+        --ok-border: #397454;
+        --ok-strong: #65c58b;
+        --warn: #493a18;
+        --warn-ink: #f3d48a;
+        --warn-border: #8b7134;
+        --warn-strong: #c39b42;
+        --bad: #482725;
+        --bad-ink: #f0aaa3;
+        --bad-border: #8b4e49;
+        --bad-border-hover: #b66b64;
+        --stale: #293743;
+        --stale-ink: #c4d2dc;
+        --map-ok: #286347;
+        --map-warn: #735a22;
+        --map-bad: #713e3a;
+        --map-stale: #394b58;
+        --map-text: #e0eaf2;
+        --map-ok-ink: #b0e8c5;
+        --map-warn-ink: #f2d88f;
+        --map-bad-ink: #f2b2aa;
+        --map-stale-ink: #cad7e0;
+        --hero: #1d3043;
+        --hero-accent: #8abcf0;
+        --hero-highlight: #bddcff;
+        --focus-soft: rgba(138, 188, 240, .28);
+        --overlay: rgba(0, 0, 0, .68);
+        --header-glass: rgba(27, 38, 53, .97);
+        --tabbar-glass: rgba(27, 38, 53, .97);
+        --badge-pending-bg: #49351f;
+        --badge-pending-ink: #ffd2a1;
+        --badge-failed-bg: #482725;
+        --badge-failed-ink: #f0aaa3;
+        --badge-success-bg: #183b2c;
+        --badge-success-ink: #a7e4bf;
+        --badge-progress-bg: #1e3b58;
+        --badge-progress-ink: #a9d2fa;
+        --badge-review-bg: #493d1b;
+        --badge-review-ink: #f3d48a;
+        --badge-expired-bg: #303943;
+        --badge-expired-ink: #d0d8e0;
+        --badge-submitted-bg: #332b4b;
+        --badge-submitted-ink: #cfbfff;
+        --shadow-card: 0 1px 2px rgba(0, 0, 0, .18), 0 4px 14px rgba(0, 0, 0, .2);
+        --shadow-tabbar: 0 -2px 10px rgba(0, 0, 0, .22);
+    }
+}
+
 html {
     -webkit-text-size-adjust: 100%;
 }
@@ -213,7 +289,7 @@ h3 { font-size: 18px; }
 .nav-section-label {
     padding: 16px 10px 4px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: .04em;
     text-transform: uppercase;
@@ -453,7 +529,7 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--accent); }
 .progress-copy h2 { margin: 0; font-size: 16px; }
 .progress-copy p { margin: 0; color: var(--muted); font-size: 13px; }
 .progress-copy p strong { color: var(--fg); }
-.progress-copy small { font-size: 11px; }
+.progress-copy small { font-size: 12px; }
 @media (hover: hover) and (pointer: fine) and (min-width: 901px) {
     .progress-card:hover {
         border-color: #b7d4da;
@@ -552,8 +628,7 @@ dialog.sheet::before { background: var(--line); }
 .dashboard-activity,
 .maintenance-summary,
 .recent-reports,
-.plan-card,
-.account-tool-card { border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--panel); box-shadow: var(--shadow-card); }
+.plan-card { border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--panel); box-shadow: var(--shadow-card); }
 .mobile-dashboard-stat { border-color: var(--rule); border-radius: var(--radius-card); background: var(--panel); color: var(--fg); }
 .mobile-dashboard-stat strong { color: var(--fg); }
 .mobile-dashboard-stat span { color: var(--muted); font-size: 12px; }
@@ -578,7 +653,6 @@ dialog.sheet::before { background: var(--line); }
 .fp-num { fill: var(--fg); }
 .fp-sub,
 .fp-alabel { fill: var(--map-text); }
-.legend { color: var(--fg); }
 .plan-view-controls { display: none; }
 .dot.ok { background: var(--map-ok-ink); }
 .dot.warn { background: var(--map-warn-ink); }

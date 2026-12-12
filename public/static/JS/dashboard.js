@@ -13,6 +13,12 @@
     const zoomReset = document.getElementById('plan-zoom-reset');
     const zoomValue = document.getElementById('plan-zoom-value');
     const zoomViewport = window.matchMedia('(max-width: 900px)');
+    const listToggle = document.getElementById('plan-list-toggle');
+    const mapToggle = document.getElementById('plan-map-toggle');
+    const roomList = document.getElementById('plan-room-list');
+    const roomSearch = document.getElementById('room-search-form');
+    const roomSearchInput = document.getElementById('room-search-input');
+    const roomSearchStatus = document.getElementById('room-search-status');
 
     const floorMap = JSON.parse(dash.dataset.floors);   // "section|level" -> svg key
     const state = {
@@ -21,6 +27,8 @@
     };
     let statuses = {};
     let statusFailed = false;
+    let activeView = 'map';
+    let statusTimer;
     const svgCache = {};
     let hoverTimer;
 
@@ -43,7 +51,7 @@
         const room = group.dataset.room;
         const groupRect = group.getBoundingClientRect();
         const planRect = plan.getBoundingClientRect();
-        const buttonSize = 42;
+        const buttonSize = 44;
         const left = Math.max(4, Math.min(
             groupRect.right - planRect.left + plan.scrollLeft - buttonSize / 2,
             plan.clientWidth - buttonSize - 4
@@ -99,6 +107,61 @@
         plan.scrollLeft = 0;
         plan.scrollTop = 0;
     });
+    const activeTouches = new Map();
+    let touchGesture = null;
+    let suppressRoomClickUntil = 0;
+    plan.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch') return;
+        plan.setPointerCapture(event.pointerId);
+        activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (activeTouches.size === 1) {
+            touchGesture = { kind: 'pan', x: event.clientX, y: event.clientY, left: plan.scrollLeft, top: plan.scrollTop, moved: false };
+        } else if (activeTouches.size === 2) {
+            const points = [...activeTouches.values()];
+            touchGesture = {
+                kind: 'pinch',
+                distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+                zoom: zoomLevel,
+            };
+        }
+    });
+    plan.addEventListener('pointermove', event => {
+        if (!activeTouches.has(event.pointerId)) return;
+        activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (activeTouches.size > 1 && touchGesture?.kind === 'pinch') {
+            const points = [...activeTouches.values()];
+            const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+            setZoom(touchGesture.zoom * distance / Math.max(touchGesture.distance, 1));
+            touchGesture.moved = true;
+            event.preventDefault();
+        } else if (activeTouches.size === 1 && touchGesture?.kind === 'pan') {
+            const dx = event.clientX - touchGesture.x;
+            const dy = event.clientY - touchGesture.y;
+            if (Math.abs(dx) + Math.abs(dy) > 5) touchGesture.moved = true;
+            if (touchGesture.moved) {
+                plan.scrollLeft = touchGesture.left - dx;
+                plan.scrollTop = touchGesture.top - dy;
+                event.preventDefault();
+            }
+        }
+    });
+    const finishTouch = event => {
+        if (touchGesture?.moved) suppressRoomClickUntil = performance.now() + 500;
+        activeTouches.delete(event.pointerId);
+        if (activeTouches.size < 2) touchGesture = null;
+        if (activeTouches.size === 1) {
+            const [point] = activeTouches.values();
+            touchGesture = { kind: 'pan', x: point.x, y: point.y, left: plan.scrollLeft, top: plan.scrollTop, moved: false };
+        }
+    };
+    plan.addEventListener('pointerup', finishTouch);
+    plan.addEventListener('pointercancel', finishTouch);
+    plan.addEventListener('click', event => {
+        if (performance.now() < suppressRoomClickUntil) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
     window.addEventListener('resize', syncZoomControls);
 
     function createEmptyState(title, message, iconName = 'i-search', compact = false) {
@@ -167,6 +230,12 @@
 
     async function render() {
         syncControls();
+        plan.hidden = activeView !== 'map';
+        roomList.hidden = activeView !== 'list';
+        mapToggle.setAttribute('aria-pressed', String(activeView === 'map'));
+        listToggle.setAttribute('aria-pressed', String(activeView === 'list'));
+        zoomOut.disabled = zoomIn.disabled = zoomReset.disabled = activeView !== 'map';
+        if (activeView === 'list') return;
         showPlanSkeleton();
         const key = floorKey();
         if (!key) {
@@ -227,7 +296,129 @@
             const name = g.dataset.name || `Room ${g.dataset.room}`;
             g.setAttribute('aria-label', `${name}, ${LABELS[s] || s}`);
         });
+        roomList.querySelectorAll('[data-room]').forEach(button => {
+            const status = statuses[button.dataset.room] || fallbackStatus();
+            button.dataset.status = status;
+            const badge = button.querySelector('.room-list-status');
+            if (badge) badge.textContent = LABELS[status] || status;
+        });
     }
+
+    async function buildRoomList() {
+        const fragment = document.createDocumentFragment();
+        const parser = new DOMParser();
+        for (const [floor, key] of Object.entries(floorMap)) {
+            const section = document.createElement('section');
+            section.className = 'room-list-floor';
+            const heading = document.createElement('h3');
+            heading.textContent = floorSelect.querySelector(`option[value="${CSS.escape(floor)}"]`)?.textContent.trim() || floor;
+            section.append(heading);
+            const rooms = document.createElement('div');
+            rooms.className = 'room-list-items';
+            const svg = parser.parseFromString(await loadSvg(key), 'image/svg+xml');
+            svg.querySelectorAll('.fp-room[data-room]').forEach(group => {
+                const code = group.dataset.room;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'room-list-item';
+                button.dataset.room = code;
+                button.dataset.status = statuses[code] || fallbackStatus();
+                const cue = document.createElement('span');
+                cue.className = 'room-list-cue';
+                cue.setAttribute('aria-hidden', 'true');
+                const name = document.createElement('span');
+                name.className = 'room-list-name';
+                name.textContent = group.dataset.name ? `${code} · ${group.dataset.name}` : `Room ${code}`;
+                const badge = document.createElement('span');
+                badge.className = 'room-list-status';
+                badge.textContent = LABELS[button.dataset.status] || button.dataset.status;
+                button.append(cue, name, badge);
+                button.addEventListener('click', () => {
+                    state.area = 'school';
+                    state.floor = floor;
+                    activeView = 'map';
+                    render().then(() => openRoom(code));
+                });
+                rooms.append(button);
+            });
+            section.append(rooms);
+            fragment.append(section);
+        }
+        const kitchen = document.createElement('section');
+        kitchen.className = 'room-list-floor';
+        const kitchenHeading = document.createElement('h3');
+        kitchenHeading.textContent = 'Kitchen';
+        const kitchenButton = document.createElement('button');
+        kitchenButton.type = 'button';
+        kitchenButton.className = 'room-list-item';
+        kitchenButton.dataset.room = 'KITCHEN';
+        kitchenButton.dataset.status = statuses.KITCHEN || fallbackStatus();
+        kitchenButton.innerHTML = '<span class="room-list-cue" aria-hidden="true"></span><span class="room-list-name">Kitchen</span><span class="room-list-status"></span>';
+        kitchenButton.querySelector('.room-list-status').textContent = LABELS[kitchenButton.dataset.status] || kitchenButton.dataset.status;
+        kitchenButton.addEventListener('click', () => {
+            state.area = 'kitchen';
+            activeView = 'map';
+            render().then(() => openRoom('KITCHEN'));
+        });
+        kitchen.append(kitchenHeading, kitchenButton);
+        fragment.append(kitchen);
+        roomList.replaceChildren(fragment);
+    }
+
+    async function showRoomList() {
+        activeView = 'list';
+        if (!roomList.dataset.loaded) {
+            try {
+                await buildRoomList();
+                roomList.dataset.loaded = 'true';
+            } catch {
+                roomList.replaceChildren(createEmptyState('Room list unavailable', 'Reconnect and try again.'));
+            }
+        }
+        render();
+    }
+
+    async function findRoom(event) {
+        event.preventDefault();
+        const query = roomSearchInput.value.trim().toLocaleLowerCase();
+        if (!query) {
+            roomSearchStatus.textContent = 'Enter a room number or name.';
+            return;
+        }
+        if ('kitchen'.includes(query)) {
+            state.area = 'kitchen';
+            activeView = 'map';
+            await render();
+            openRoom('KITCHEN');
+            roomSearchStatus.textContent = 'Kitchen opened.';
+            return;
+        }
+        const parser = new DOMParser();
+        for (const [floor, key] of Object.entries(floorMap)) {
+            try {
+                const svg = parser.parseFromString(await loadSvg(key), 'image/svg+xml');
+                const group = [...svg.querySelectorAll('.fp-room[data-room]')].find(item =>
+                    item.dataset.room.toLocaleLowerCase() === query
+                    || (item.dataset.name || '').toLocaleLowerCase().includes(query)
+                );
+                if (!group) continue;
+                state.area = 'school';
+                state.floor = floor;
+                activeView = 'map';
+                await render();
+                const target = [...plan.querySelectorAll('.fp-room')].find(item => item.dataset.room === group.dataset.room);
+                target?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+                openRoom(group.dataset.room);
+                roomSearchStatus.textContent = `Room ${group.dataset.room} opened.`;
+                return;
+            } catch { /* Continue with the remaining floorplans. */ }
+        }
+        roomSearchStatus.textContent = 'No matching room was found.';
+    }
+
+    listToggle.addEventListener('click', showRoomList);
+    mapToggle.addEventListener('click', () => { activeView = 'map'; render(); });
+    roomSearch.addEventListener('submit', findRoom);
 
     const BADGE_STATES = {
         ok: ['success', 'OK', 'check-circle'],
@@ -381,7 +572,10 @@
             document.getElementById('qr-label').href =
                 dash.dataset.qrLabelUrl.replace('__ROOM__', encodeURIComponent(room));
         }
-        if (!modal.open) modal.showModal();
+        if (!modal.open) {
+            if (window.matchMedia('(min-width: 901px)').matches) modal.show();
+            else modal.showModal();
+        }
 
         try {
             const d = await fetchRoom(room);
@@ -471,6 +665,16 @@
         await render();
         if (wanted) openRoom(wanted);
     }
-    init();
-    setInterval(loadStatuses, 60000);   // keep wall displays fresh
+    function startStatusPolling() {
+        clearInterval(statusTimer);
+        if (!document.hidden) statusTimer = setInterval(loadStatuses, 60000);
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearInterval(statusTimer);
+        else {
+            loadStatuses();
+            startStatusPolling();
+        }
+    });
+    init().then(startStatusPolling);
 })();
