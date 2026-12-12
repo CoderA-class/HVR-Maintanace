@@ -8,11 +8,6 @@
     const editRoomUrl = dash.dataset.editRoomUrl || '';
     const floorSelect = document.getElementById('school-floor-select');
     const areaTabs = [...document.querySelectorAll('[data-area]')];
-    const zoomOut = document.getElementById('plan-zoom-out');
-    const zoomIn = document.getElementById('plan-zoom-in');
-    const zoomReset = document.getElementById('plan-zoom-reset');
-    const zoomValue = document.getElementById('plan-zoom-value');
-    const zoomViewport = window.matchMedia('(max-width: 900px)');
     const listToggle = document.getElementById('plan-list-toggle');
     const mapToggle = document.getElementById('plan-map-toggle');
     const roomList = document.getElementById('plan-room-list');
@@ -80,89 +75,6 @@
     const floorKey = () => state.area === 'kitchen'
         ? 'kitchen'
         : floorMap[state.floor];
-
-    let zoomLevel = 1;
-
-    function syncZoomControls() {
-        const svg = plan.querySelector('.floorplan');
-        if (svg) {
-            svg.style.width = `${(zoomViewport.matches ? zoomLevel : 1) * 100}%`;
-            svg.style.height = 'auto';
-        }
-        zoomValue.textContent = `${Math.round(zoomLevel * 100)}%`;
-        zoomOut.disabled = !svg || zoomLevel <= 1;
-        zoomIn.disabled = !svg || zoomLevel >= 2.5;
-        zoomReset.disabled = !svg || zoomLevel === 1;
-    }
-
-    function setZoom(nextZoom) {
-        zoomLevel = Math.max(1, Math.min(2.5, Math.round(nextZoom * 100) / 100));
-        syncZoomControls();
-    }
-
-    zoomOut.addEventListener('click', () => setZoom(zoomLevel - 0.25));
-    zoomIn.addEventListener('click', () => setZoom(zoomLevel + 0.25));
-    zoomReset.addEventListener('click', () => {
-        setZoom(1);
-        plan.scrollLeft = 0;
-        plan.scrollTop = 0;
-    });
-    const activeTouches = new Map();
-    let touchGesture = null;
-    let suppressRoomClickUntil = 0;
-    plan.addEventListener('pointerdown', event => {
-        if (event.pointerType !== 'touch') return;
-        plan.setPointerCapture(event.pointerId);
-        activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        if (activeTouches.size === 1) {
-            touchGesture = { kind: 'pan', x: event.clientX, y: event.clientY, left: plan.scrollLeft, top: plan.scrollTop, moved: false };
-        } else if (activeTouches.size === 2) {
-            const points = [...activeTouches.values()];
-            touchGesture = {
-                kind: 'pinch',
-                distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
-                zoom: zoomLevel,
-            };
-        }
-    });
-    plan.addEventListener('pointermove', event => {
-        if (!activeTouches.has(event.pointerId)) return;
-        activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        if (activeTouches.size > 1 && touchGesture?.kind === 'pinch') {
-            const points = [...activeTouches.values()];
-            const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
-            setZoom(touchGesture.zoom * distance / Math.max(touchGesture.distance, 1));
-            touchGesture.moved = true;
-            event.preventDefault();
-        } else if (activeTouches.size === 1 && touchGesture?.kind === 'pan') {
-            const dx = event.clientX - touchGesture.x;
-            const dy = event.clientY - touchGesture.y;
-            if (Math.abs(dx) + Math.abs(dy) > 5) touchGesture.moved = true;
-            if (touchGesture.moved) {
-                plan.scrollLeft = touchGesture.left - dx;
-                plan.scrollTop = touchGesture.top - dy;
-                event.preventDefault();
-            }
-        }
-    });
-    const finishTouch = event => {
-        if (touchGesture?.moved) suppressRoomClickUntil = performance.now() + 500;
-        activeTouches.delete(event.pointerId);
-        if (activeTouches.size < 2) touchGesture = null;
-        if (activeTouches.size === 1) {
-            const [point] = activeTouches.values();
-            touchGesture = { kind: 'pan', x: point.x, y: point.y, left: plan.scrollLeft, top: plan.scrollTop, moved: false };
-        }
-    };
-    plan.addEventListener('pointerup', finishTouch);
-    plan.addEventListener('pointercancel', finishTouch);
-    plan.addEventListener('click', event => {
-        if (performance.now() < suppressRoomClickUntil) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-        }
-    }, true);
-    window.addEventListener('resize', syncZoomControls);
 
     function createEmptyState(title, message, iconName = 'i-search', compact = false) {
         const empty = document.createElement('div');
@@ -234,7 +146,6 @@
         roomList.hidden = activeView !== 'list';
         mapToggle.setAttribute('aria-pressed', String(activeView === 'map'));
         listToggle.setAttribute('aria-pressed', String(activeView === 'list'));
-        zoomOut.disabled = zoomIn.disabled = zoomReset.disabled = activeView !== 'map';
         if (activeView === 'list') return;
         showPlanSkeleton();
         const key = floorKey();
@@ -242,7 +153,6 @@
             plan.replaceChildren(createEmptyState(
                 'No floorplan available', 'Add active rooms to a floor to show its layout here.', 'i-home', true
             ));
-            syncZoomControls();
             return;
         }
         history.replaceState(null, '', location.pathname + '#' + key);   // also drops ?room=
@@ -253,10 +163,8 @@
                 'Floorplan unavailable', 'This layout could not be loaded. Try selecting it again.', 'i-home', true
             ));
             window.HVRToast?.('This floorplan could not be loaded. Reconnect and try again.', 'error');
-            syncZoomControls();
             return;
         }
-        syncZoomControls();
         applyStatuses();
         if (hoverEdit && !plan.contains(hoverEdit)) plan.append(hoverEdit);
         plan.querySelectorAll('.fp-room').forEach(g => {

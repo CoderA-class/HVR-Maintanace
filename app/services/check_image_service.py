@@ -23,7 +23,31 @@ MAX_CHECK_IMAGES = 4
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
 MAX_IMAGE_EDGE = 1920
-ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+ALLOWED_IMAGE_FORMATS = {
+    "AVIF",
+    "BMP",
+    "BLP",
+    "CUR",
+    "DDS",
+    "GIF",
+    "ICNS",
+    "ICO",
+    "JPEG",
+    "JPEG2000",
+    "MPO",
+    "PCX",
+    "PNG",
+    "PPM",
+    "PSD",
+    "QOI",
+    "SGI",
+    "SUN",
+    "TGA",
+    "TIFF",
+    "WEBP",
+    "XBM",
+    "XPM",
+}
 STORAGE_PATH = re.compile(r"([0-9a-f]{32})/([0-9a-f]{32})\.jpg\Z")
 
 
@@ -57,7 +81,7 @@ def prepare_check_images(files: list[FileStorage]) -> list[PreparedCheckImage]:
         try:
             with Image.open(io.BytesIO(data)) as source:
                 if source.format not in ALLOWED_IMAGE_FORMATS:
-                    raise CheckImageValidationError("Choose JPEG, PNG, or WebP images.")
+                    raise CheckImageValidationError("Choose a supported image format.")
                 if source.width * source.height > MAX_IMAGE_PIXELS:
                     raise CheckImageValidationError(
                         "The selected image has dimensions that are too large."
@@ -85,7 +109,7 @@ def prepare_check_images(files: list[FileStorage]) -> list[PreparedCheckImage]:
             raise
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
             raise CheckImageValidationError(
-                "One of the selected images could not be read. Choose a valid JPEG, PNG, or WebP image."
+                "One of the selected images could not be read. Choose a valid image file."
             ) from exc
         images.append(PreparedCheckImage(file_name=name, content=normalized_content))
     return images

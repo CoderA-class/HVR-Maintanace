@@ -200,12 +200,6 @@
                             {% endfor %}
                         </select>
                     </label>
-                    <div class="plan-view-controls" role="group" aria-label="{{ _('Floorplan zoom controls') }}">
-                        <button type="button" class="icon-btn" id="plan-zoom-out" aria-label="{{ _('Zoom out') }}" title="{{ _('Zoom out') }}">−</button>
-                        <output id="plan-zoom-value" aria-live="polite">100%</output>
-                        <button type="button" class="icon-btn" id="plan-zoom-in" aria-label="{{ _('Zoom in') }}" title="{{ _('Zoom in') }}">+</button>
-                        <button type="button" class="btn small" id="plan-zoom-reset">{{ _('Reset zoom') }}</button>
-                    </div>
                     <div class="plan-view-toggle" role="group" aria-label="{{ _('Room display') }}">
                         <button type="button" class="btn small" id="plan-map-toggle" aria-pressed="true">{{ _('Map') }}</button>
                         <button type="button" class="btn small" id="plan-list-toggle" aria-pressed="false">{{ _('Room list') }}</button>

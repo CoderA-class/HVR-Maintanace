@@ -50,6 +50,19 @@ class CheckImageServiceTests(unittest.TestCase):
         self.assertEqual(len(prepared), 1)
         self.assertEqual(MAX_IMAGE_BYTES, 5 * 1024 * 1024)
 
+    def test_prepare_image_accepts_other_common_image_formats(self):
+        for image_format in ("BMP", "TIFF"):
+            with self.subTest(image_format=image_format):
+                source = io.BytesIO()
+                Image.new("RGB", (20, 10), color="teal").save(source, format=image_format)
+
+                prepared = prepare_check_images(
+                    [upload(source.getvalue(), f"photo.{image_format.lower()}")]
+                )
+
+                with Image.open(io.BytesIO(prepared[0].content)) as image:
+                    self.assertEqual(image.format, "JPEG")
+
     def test_image_preview_shows_only_preview_and_remove_control(self):
         project_root = Path(__file__).parents[1]
         script = (project_root / "public" / "static" / "JS" / "check_images.js").read_text(
@@ -63,6 +76,26 @@ class CheckImageServiceTests(unittest.TestCase):
         self.assertIn("remove.setAttribute('aria-label', 'Remove image')", script)
         self.assertIn("Each image can be up to 5 MB.", template)
         self.assertIn("const maxBytes = 5 * 1024 * 1024;", script)
+        self.assertIn("if (file.size > maxBytes)", script)
+        self.assertNotIn("allowedTypes", script)
+
+    def test_camera_and_upload_are_independent_optional_image_choices(self):
+        project_root = Path(__file__).parents[1]
+        template = (project_root / "app" / "templates" / "check_form.html").read_text(
+            encoding="utf-8"
+        )
+        image_section = template.split('class="card check-image-section"', 1)[1].split(
+            "</section>", 1
+        )[0]
+        upload_input = image_section.split('name="check_images"', 1)[1].split(">", 1)[0]
+        camera_input = image_section.split('name="check_images_camera"', 1)[1].split(">", 1)[0]
+
+        self.assertIn('accept="image/*"', upload_input)
+        self.assertIn('accept="image/*"', camera_input)
+        self.assertIn("multiple", upload_input)
+        self.assertNotIn("multiple", camera_input)
+        self.assertNotIn("required", image_section)
+        self.assertIn("either option", image_section)
 
     def test_photos_are_optional_and_only_restored_for_queued_submissions(self):
         project_root = Path(__file__).parents[1]

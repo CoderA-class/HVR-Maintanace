@@ -9,7 +9,6 @@
     const filesByInput = new Map(inputs.map(input => [input, [...input.files]]));
     const maxFiles = 4;
     const maxBytes = 5 * 1024 * 1024;
-    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
     const canEditFiles = typeof DataTransfer !== 'undefined';
     let previewUrls = [];
     let pendingPreparation = 0;
@@ -23,6 +22,12 @@
     }
 
     async function prepareImage(file) {
+        if (file.size > maxBytes) {
+            throw new Error('Each image must be 5 MB or smaller.');
+        }
+        if (file.type && !file.type.startsWith('image/')) {
+            throw new Error('Choose image files only.');
+        }
         if (typeof createImageBitmap !== 'function') {
             throw new Error('This browser cannot prepare photos for secure upload. Use a recent browser and try again.');
         }
@@ -57,9 +62,9 @@
             error = `Choose no more than ${maxFiles} images.`;
         } else {
             const oversized = files.some(file => file.size > maxBytes);
-            const unsupported = files.some(file => file.type && !allowedTypes.has(file.type));
+            const unsupported = files.some(file => file.type && !file.type.startsWith('image/'));
             if (oversized) error = 'Each image must be 5 MB or smaller.';
-            else if (unsupported) error = 'Choose JPEG, PNG, or WebP images.';
+            else if (unsupported) error = 'Choose image files only.';
         }
 
         inputs.forEach(input => input.setCustomValidity(error));

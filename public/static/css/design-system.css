@@ -577,7 +577,6 @@ dialog.sheet::before { background: var(--line); }
 .fp-num { fill: var(--fg); }
 .fp-sub,
 .fp-alabel { fill: var(--map-text); }
-.plan-view-controls { display: none; }
 .dot.ok { background: var(--map-ok-ink); }
 .dot.warn { background: var(--map-warn-ink); }
 .dot.bad { background: var(--map-bad-ink); }
@@ -639,10 +638,6 @@ dialog.sheet::before { background: var(--line); }
     .mbar-item.on { color: var(--accent-strong); }
     .mbar-item.mbar-action { min-height: 48px; background: var(--accent); box-shadow: var(--shadow-card); }
     .mobile-camera-note { margin: 0; color: var(--muted); font-size: 14px; }
-    .plan-view-controls { display: flex; width: 100%; align-items: center; gap: var(--space-2); }
-    .plan-view-controls .icon-btn { width: 44px; flex: 0 0 44px; padding: 0; font-size: 21px; }
-    .plan-view-controls output { min-width: 52px; color: var(--muted); font-size: 14px; text-align: center; }
-    .plan-view-controls #plan-zoom-reset { margin-left: var(--space-2); }
     .dash .plan {
         height: min(68dvh, 560px);
         min-height: 240px;

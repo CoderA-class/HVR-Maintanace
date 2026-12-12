@@ -162,18 +162,18 @@
 
         <section class="card check-image-section" aria-labelledby="check-images-title">
             <h2 id="check-images-title">{{ _('Photos and evidence') }} <span class="muted">({{ _('optional') }})</span></h2>
-            <p class="muted">{{ _('Attach up to four JPEG, PNG, or WebP images. Each image can be up to 5 MB.') }}</p>
+            <p class="muted">{{ _('Take a picture or upload up to four images. Photos are optional; either option is enough. Each image can be up to 5 MB.') }}</p>
             <div class="check-image-pickers">
                 <label class="btn check-image-picker">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
                     <span>{{ _('Upload photos') }}</span>
-                    <input type="file" name="check_images" accept="image/jpeg,image/png,image/webp"
+                    <input type="file" name="check_images" accept="image/*"
                            multiple data-check-image-input aria-label="{{ _('Choose images from this device') }}">
                 </label>
                 <label class="btn check-image-picker">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
                     <span>{{ _('Take a picture') }}</span>
-                    <input type="file" name="check_images_camera" accept="image/jpeg,image/png,image/webp"
+                    <input type="file" name="check_images_camera" accept="image/*"
                            capture="environment" data-check-image-input aria-label="{{ _('Take a photo with this device') }}">
                 </label>
             </div>

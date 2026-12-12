@@ -528,7 +528,7 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("fill: none;", dashboard_css)
         self.assertIn("stroke: currentColor;", dashboard_css)
 
-    def test_floorplan_zoom_is_mobile_only(self):
+    def test_mobile_dashboard_hides_view_switch_status_cues_and_zoom(self):
         project_root = Path(__file__).parents[1]
         mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
             encoding="utf-8"
@@ -536,12 +536,19 @@ class MobileRoomActionTests(unittest.TestCase):
         dashboard_script = (project_root / "public" / "static" / "JS" / "dashboard.js").read_text(
             encoding="utf-8"
         )
-
-        self.assertIn(".plan-view-controls { display: none !important; }", mobile_styles)
-        self.assertIn(
-            ".dash .plan .floorplan { width: 100% !important; height: auto; }", mobile_styles
+        dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
+            encoding="utf-8"
         )
-        self.assertIn("zoomViewport.matches ? zoomLevel : 1", dashboard_script)
+
+        self.assertIn(".plan-view-toggle { display: none !important; }", mobile_styles)
+        self.assertIn(".room-status-legend, #status-warning", mobile_styles)
+        self.assertIn("#room-modal #modal-badge", mobile_styles)
+        self.assertIn(".dash .plan .fp-room path", mobile_styles)
+        self.assertNotIn("plan-view-controls", dashboard_template)
+        self.assertNotIn('id="plan-zoom-in"', dashboard_template)
+        self.assertNotIn('id="plan-zoom-reset"', dashboard_template)
+        self.assertNotIn("zoomLevel", dashboard_script)
+        self.assertNotIn("touchGesture", dashboard_script)
 
     def test_room_lookup_redirects_to_room_task_picker(self):
         with patch("app.routes.rooms.get_room", return_value={"code": "A-12"}) as get_room:
@@ -626,8 +633,8 @@ class MobileRoomActionTests(unittest.TestCase):
         self.assertIn("<span>Print label</span>", markup)
         self.assertRegex(markup, r"/assets/app\.bundle\.css\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/dashboard\.js\?v=[a-f0-9]{16}")
-        self.assertIn('id="plan-zoom-in"', markup)
-        self.assertIn('id="plan-zoom-reset">Reset zoom</button>', markup)
+        self.assertNotIn('id="plan-zoom-in"', markup)
+        self.assertNotIn('id="plan-zoom-reset"', markup)
         self.assertRegex(markup, r"kitchen\.svg\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/app\.js\?v=[a-f0-9]{16}")
         self.assertRegex(markup, r"JS/offline\.js\?v=[a-f0-9]{16}")

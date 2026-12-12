@@ -502,8 +502,6 @@ textarea { min-height: 44px; font-size: 16px; }
     }
     .plan-toolbar { flex: 0 0 auto; flex-wrap: wrap; }
     .plan-controls { width: 100%; justify-content: space-between; }
-    .plan-view-controls { display: inline-flex; align-items: center; gap: 6px; }
-    .plan-view-controls .icon-btn { width: 44px; height: 44px; }
     .dash .plan {
         display: grid;
         flex: 1 1 auto;
@@ -773,7 +771,6 @@ a:hover { color: var(--brand); }
     .shell, .shell-main { width: 100%; height: auto; min-height: 100dvh; overflow: visible; }
     .page { display: block; height: auto; min-height: 0; overflow: visible; }
     .plan-card { width: 100%; max-width: none; max-height: none; }
-    .plan-view-controls { display: inline-flex; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -866,7 +863,6 @@ a:hover { color: var(--brand); }
 .undo-toast form { margin: 0; }
 
 @media (min-width: 901px) {
-    .plan-view-controls { display: none !important; }
     .dash .plan .floorplan { width: 100% !important; height: auto; }
 }
 
@@ -1074,7 +1070,7 @@ a:hover { color: var(--brand); }
 .room-search input { width: min(260px, 38vw); min-height: 44px; }
 .room-search [role="status"] { color: var(--muted); font-size: 12px; }
 .plan-view-toggle { display: flex; gap: 6px; }
-.plan-view-controls .icon-btn, .plan-view-toggle .btn, .room-search .btn { min-width: 44px; min-height: 44px; }
+.plan-view-toggle .btn, .room-search .btn { min-width: 44px; min-height: 44px; }
 .plan-room-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .room-list-floor { margin: 0 0 16px; }
 .room-list-floor h3 { margin: 0 0 8px; font-size: 15px; }
@@ -1117,7 +1113,10 @@ a:hover { color: var(--brand); }
 @media (max-width: 900px) {
     .dash-workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "plan" "summary"; }
     .plan-card { width: 100%; max-height: none; min-height: 48dvh; }
-    .dash .plan { touch-action: none; }
+    .plan-view-toggle { display: none !important; }
+    .room-status-legend, #status-warning, #room-modal #modal-badge { display: none !important; }
+    .dash .plan .fp-room path { fill: #dce5ed !important; }
+    .dash .plan .fp-room[data-status] path { stroke-dasharray: none !important; }
     .check-progress-sticky { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
     .check-progress-sticky .offline-record-status { grid-column: 1 / -1; }
     .check-progress-sticky .check-progress { min-width: 0; }
