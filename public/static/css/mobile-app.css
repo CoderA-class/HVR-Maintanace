@@ -1122,29 +1122,5 @@ a:hover { color: var(--brand); }
     .check-progress-sticky .offline-record-status { grid-column: 1 / -1; }
     .check-progress-sticky .check-progress { min-width: 0; }
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-        --ink: #e5edf5; --ink-soft: #d3deea; --brand-soft: #203954;
-        --canvas: #111923; --surface: #192431; --border: #35475a;
-        --text-muted: #b2c0cf; --line: #405267; --surface-subtle: #202d3b;
-        --table-head: #253444; --table-head-ink: #d3deea; --surface-hover: #263648;
-        --surface-hover-strong: #304357; --surface-pressed: #354a60;
-        --map-area: #253444; --map-outline: #8ca0b3; --map-ok: #34764d;
-        --map-warn: #85691f; --map-bad: #8c4540; --map-stale: #4a5b68;
-        --map-text: #e1eaf2; --ok: #183d2c; --ok-ink: #a7dfbd;
-        --warn: #4b3b19; --warn-ink: #f0d48a; --bad: #4c2928;
-        --bad-ink: #f0b0aa; --stale: #293743; --stale-ink: #c5d2dc;
-        --header-glass: rgba(25, 36, 49, .98); --tabbar-glass: rgba(25, 36, 49, .98);
-    }
-    .dash .plan, .dashboard-stat, .maintenance-summary, .recent-reports,
-    .detail-section, .room-qr, .check-progress-sticky, .room-list-item { background-color: var(--panel); color: var(--fg); }
-    .dash .plan { background-image: radial-gradient(rgba(185, 204, 221, .15) 1px, transparent 1.2px); }
-    .fp-num, .fp-sub, .fp-alabel { fill: var(--ink); stroke: var(--panel); }
-    .detail-section h3, .room-qr h3, .dashboard-stat > strong, .maintenance-summary { color: var(--ink); }
-    .checks-chart-label, .dashboard-card-heading p, .maintenance-status-label,
-    .recent-report-topline, .recent-report-type, .plan-toolbar .muted { color: var(--ink-soft); }
-}
-
 small, .muted, .checks-chart-label, .fp-sub, .fp-alabel,
 .recent-report-date, .recent-report-footer { font-size: max(12px, .75em); }
