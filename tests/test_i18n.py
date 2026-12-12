@@ -80,7 +80,8 @@ class InternationalizationTests(unittest.TestCase):
         self.assertLess(content.index("/* app.css */"), content.index("/* dashboard.css */"))
         self.assertLess(content.index("/* dashboard.css */"), content.index("/* mobile.css */"))
         self.assertLess(content.index("/* mobile.css */"), content.index("/* mobile-app.css */"))
-        self.assertIn("@media (prefers-color-scheme: dark)", content)
+        self.assertIn("color-scheme: light;", content)
+        self.assertNotIn("@media (prefers-color-scheme: dark)", content)
         for old_breakpoint in ("max-width: 1000px", "max-width: 920px", "max-width: 650px", "max-width: 560px", "max-width: 480px"):
             self.assertNotIn(old_breakpoint, content)
 

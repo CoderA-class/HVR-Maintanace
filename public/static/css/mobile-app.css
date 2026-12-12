@@ -798,7 +798,7 @@ a:hover { color: var(--brand); }
 .inventory-row-actions form { margin: 0; }
 .inventory-workflows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .inventory-workflow-card { display: flex; min-width: 0; min-height: 88px; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
-.inventory-workflow-card > svg:first-child { flex: 0 0 40px; width: 40px; height: 40px; padding: 10px; background: var(--brand-soft); color: var(--brand); }
+.inventory-workflow-icon { flex: 0 0 40px; width: 40px; height: 40px; padding: 10px; background: var(--brand-soft); color: var(--brand); }
 .inventory-workflow-copy { display: grid; flex: 1 1 auto; gap: 3px; min-width: 0; }
 .inventory-workflow-copy small { color: var(--text-muted); }
 .inventory-workflow-arrow { flex: 0 0 18px; width: 18px; height: 18px; color: var(--text-muted); }

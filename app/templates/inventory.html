@@ -74,12 +74,12 @@
         <div class="section-heading"><div><h2>Assign inventory to rooms</h2><p class="muted">Select rooms and set a default quantity once, or copy all inventory from a room.</p></div></div>
         <div class="inventory-workflows">
             <button type="button" class="inventory-workflow-card" data-dialog-open="inventory-assign-modal" aria-haspopup="dialog" aria-controls="inventory-assign-modal">
-                <svg aria-hidden="true"><use href="#i-plus"/></svg>
+                <img class="inventory-workflow-icon" src="{{ static_asset('img/inventory-assign-location.svg') }}" alt="" aria-hidden="true" width="40" height="40">
                 <span class="inventory-workflow-copy"><strong>Assign an item</strong><small>Choose a catalogue item, quantity, and rooms.</small></span>
                 <svg class="inventory-workflow-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
             </button>
             <button type="button" class="inventory-workflow-card" data-dialog-open="inventory-copy-modal" aria-haspopup="dialog" aria-controls="inventory-copy-modal">
-                <svg aria-hidden="true"><use href="#i-box"/></svg>
+                <img class="inventory-workflow-icon" src="{{ static_asset('img/inventory-copy-room.svg') }}" alt="" aria-hidden="true" width="40" height="40">
                 <span class="inventory-workflow-copy"><strong>Copy from a room</strong><small>Reuse one room’s inventory across other rooms.</small></span>
                 <svg class="inventory-workflow-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
             </button>

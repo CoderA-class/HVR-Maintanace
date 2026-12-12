@@ -64,6 +64,30 @@ class CheckImageServiceTests(unittest.TestCase):
         self.assertIn("Each image can be up to 5 MB.", template)
         self.assertIn("const maxBytes = 5 * 1024 * 1024;", script)
 
+    def test_photos_are_optional_and_only_restored_for_queued_submissions(self):
+        project_root = Path(__file__).parents[1]
+        template = (project_root / "app" / "templates" / "check_form.html").read_text(
+            encoding="utf-8"
+        )
+        offline_script = (project_root / "public" / "static" / "JS" / "offline.js").read_text(
+            encoding="utf-8"
+        )
+        camera_input = template.split('name="check_images_camera"', 1)[1].split(">", 1)[0]
+
+        self.assertIn("(optional)", template)
+        image_section = template.split('class="card check-image-section"', 1)[1].split(
+            "</section>", 1
+        )[0]
+        self.assertNotIn("required", image_section)
+        self.assertIn('capture="environment"', camera_input)
+        self.assertNotIn("multiple", camera_input)
+        draft_fields = offline_script.split("const excludedDraftFields", 1)[1].split("]);", 1)[0]
+        self.assertIn("'check_images', 'check_images_camera'", draft_fields)
+        self.assertIn("fields: serializeForm(form)", offline_script)
+
+    def test_empty_photo_selection_is_valid(self):
+        self.assertEqual(prepare_check_images([]), [])
+
     def test_prepare_images_rejects_too_many_and_oversized_uploads(self):
         with self.assertRaises(CheckImageValidationError):
             prepare_check_images([upload(b"x") for _ in range(5)])

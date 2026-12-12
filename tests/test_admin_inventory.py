@@ -89,6 +89,8 @@ class AdminInventoryTests(unittest.TestCase):
         self.assertIn("data-inventory-edit", markup)
         self.assertIn('id="inventory-assign-modal"', markup)
         self.assertIn('id="inventory-copy-modal"', markup)
+        self.assertIn("inventory-assign-location.svg", markup)
+        self.assertIn("inventory-copy-room.svg", markup)
         self.assertNotIn('class="inventory-item-edit"', markup)
 
     def test_submitted_status_badge_has_no_clock_icon(self):

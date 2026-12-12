@@ -4,6 +4,7 @@
 
     const inputs = [...form.querySelectorAll('[data-check-image-input]')];
     const feedback = form.querySelector('[data-check-image-feedback]');
+    const emptyFeedback = feedback.textContent.trim();
     const previews = form.querySelector('[data-check-image-previews]');
     const filesByInput = new Map(inputs.map(input => [input, [...input.files]]));
     const maxFiles = 4;
@@ -63,7 +64,7 @@
 
         inputs.forEach(input => input.setCustomValidity(error));
         if (!files.length) {
-            feedback.textContent = 'No images selected. Photos are saved with the submitted report.';
+            feedback.textContent = emptyFeedback;
             feedback.classList.remove('form-error');
             return;
         }

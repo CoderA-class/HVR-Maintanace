@@ -165,19 +165,19 @@
             <div class="check-image-pickers">
                 <label class="btn check-image-picker">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
-                    <span>{{ _('Choose images') }}</span>
+                    <span>{{ _('Upload photos') }}</span>
                     <input type="file" name="check_images" accept="image/jpeg,image/png,image/webp"
                            multiple data-check-image-input aria-label="{{ _('Choose images from this device') }}">
                 </label>
                 <label class="btn check-image-picker">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3"/></svg>
-                    <span>{{ _('Take photo') }}</span>
+                    <span>{{ _('Take a picture') }}</span>
                     <input type="file" name="check_images_camera" accept="image/jpeg,image/png,image/webp"
-                           capture="environment" multiple data-check-image-input aria-label="{{ _('Take a photo with this device') }}">
+                           capture="environment" data-check-image-input aria-label="{{ _('Take a photo with this device') }}">
                 </label>
             </div>
             <p class="muted check-image-feedback" data-check-image-feedback role="status">
-                {{ _('No images selected. Photos are saved with the submitted report.') }}
+                {{ _('No photos selected. Photos are optional and only included if you choose or take them.') }}
             </p>
             <div class="check-image-previews" data-check-image-previews aria-live="polite"></div>
         </section>
