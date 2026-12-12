@@ -9,9 +9,13 @@
     const filesByInput = new Map(inputs.map(input => [input, [...input.files]]));
     const maxFiles = 4;
     const maxBytes = 5 * 1024 * 1024;
-    const canEditFiles = typeof DataTransfer !== 'undefined';
+    let canEditFiles = false;
+    try {
+        canEditFiles = typeof DataTransfer !== 'undefined' && Boolean(new DataTransfer());
+    } catch {
+        canEditFiles = false;
+    }
     let previewUrls = [];
-    let pendingPreparation = 0;
     let uploadIndex = 0;
 
     function assignFiles(input, files) {
@@ -19,35 +23,6 @@
         files.forEach(file => transfer.items.add(file));
         input.files = transfer.files;
         filesByInput.set(input, [...input.files]);
-    }
-
-    async function prepareImage(file) {
-        if (file.size > maxBytes) {
-            throw new Error('Each image must be 5 MB or smaller.');
-        }
-        if (file.type && !file.type.startsWith('image/')) {
-            throw new Error('Choose image files only.');
-        }
-        if (typeof createImageBitmap !== 'function') {
-            throw new Error('This browser cannot prepare photos for secure upload. Use a recent browser and try again.');
-        }
-        const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) {
-            bitmap.close?.();
-            throw new Error('This browser cannot prepare photos for secure upload.');
-        }
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        bitmap.close?.();
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-        if (!blob || blob.size > maxBytes) {
-            throw new Error('A prepared photo is larger than 5 MB. Choose a smaller image.');
-        }
-        return new File([blob], 'photo.jpg', { type: 'image/jpeg', lastModified: Date.now() });
     }
 
     function renderPreviews() {
@@ -125,33 +100,16 @@
     }
 
     inputs.forEach(input => {
-        input.addEventListener('change', async () => {
-            const combined = [...(filesByInput.get(input) || []), ...input.files];
-            pendingPreparation += 1;
-            try {
-                if (!canEditFiles) throw new Error('File editing is unavailable.');
-                if (combined.length > maxFiles) throw new Error(`Choose no more than ${maxFiles} images.`);
-                const normalized = await Promise.all(combined.map(prepareImage));
-                assignFiles(input, normalized);
-                renderPreviews();
-            } catch (error) {
-                filesByInput.set(input, [...input.files]);
-                renderPreviews();
-                feedback.textContent = error.message || 'The selected photos could not be prepared. Choose them again.';
-                feedback.classList.add('form-error');
-                input.setCustomValidity(feedback.textContent);
-            } finally {
-                pendingPreparation -= 1;
+        input.addEventListener('change', () => {
+            const selected = [...input.files];
+            if (canEditFiles) {
+                assignFiles(input, [...(filesByInput.get(input) || []), ...selected]);
+            } else {
+                filesByInput.set(input, selected);
             }
+            renderPreviews();
         });
     });
-    form.addEventListener('submit', event => {
-        if (pendingPreparation > 0) {
-            event.preventDefault();
-            feedback.textContent = 'Wait for photo preparation to finish, then submit again.';
-            feedback.classList.add('form-error');
-        }
-    }, true);
 
     form.addEventListener('change', event => {
         if (event.target !== form) return;

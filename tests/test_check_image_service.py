@@ -76,7 +76,7 @@ class CheckImageServiceTests(unittest.TestCase):
         self.assertIn("remove.setAttribute('aria-label', 'Remove image')", script)
         self.assertIn("Each image can be up to 5 MB.", template)
         self.assertIn("const maxBytes = 5 * 1024 * 1024;", script)
-        self.assertIn("if (file.size > maxBytes)", script)
+        self.assertIn("files.some(file => file.size > maxBytes)", script)
         self.assertNotIn("allowedTypes", script)
 
     def test_camera_and_upload_are_independent_optional_image_choices(self):
@@ -96,6 +96,22 @@ class CheckImageServiceTests(unittest.TestCase):
         self.assertNotIn("multiple", camera_input)
         self.assertNotIn("required", image_section)
         self.assertIn("either option", image_section)
+
+    def test_photo_picker_does_not_require_browser_image_decoder_or_file_transfer_api(self):
+        script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "check_images.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertNotIn("createImageBitmap", script)
+        self.assertNotIn("if (!canEditFiles) throw", script)
+
+    def test_signed_upload_retry_uses_the_upsert_mode_returned_by_server(self):
+        script = (Path(__file__).parents[1] / "public" / "static" / "JS" / "offline.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("xhr.setRequestHeader('x-upsert', upsert ? 'true' : 'false')", script)
+        self.assertIn("result.upsert,", script)
 
     def test_photos_are_optional_and_only_restored_for_queued_submissions(self):
         project_root = Path(__file__).parents[1]

@@ -106,15 +106,15 @@
         return data;
     }
 
-    function uploadCheckPhoto(uploadUrl, apiKey, blob, onProgress) {
+    function uploadCheckPhoto(uploadUrl, apiKey, blob, upsert, onProgress) {
         return new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open('PUT', uploadUrl);
             xhr.withCredentials = false;
             xhr.setRequestHeader('apikey', apiKey);
             xhr.setRequestHeader('Authorization', `Bearer ${apiKey}`);
-            xhr.setRequestHeader('Content-Type', 'image/jpeg');
-            xhr.setRequestHeader('x-upsert', 'false');
+            xhr.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
+            xhr.setRequestHeader('x-upsert', upsert ? 'true' : 'false');
             xhr.upload.addEventListener('progress', event => {
                 if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
             });
@@ -170,9 +170,15 @@
 
             setPhotoUploadState(imageIndex, 'uploading', 'Uploading · 0%', 0);
             try {
-                await uploadCheckPhoto(result.upload_url, result.api_key, image.value, percent => {
+                await uploadCheckPhoto(
+                    result.upload_url,
+                    result.api_key,
+                    image.value,
+                    result.upsert,
+                    percent => {
                     setPhotoUploadState(imageIndex, 'uploading', `Uploading · ${percent}%`, percent);
-                });
+                    },
+                );
             } catch (error) {
                 setPhotoUploadState(imageIndex, 'failed', 'Upload failed. Retry the submission.', 0);
                 throw error;
@@ -445,7 +451,7 @@
     }
 
     async function initializeForm() {
-        if (!form || !storage || !userId) return;
+        if (!form || !userId) return;
         const draftField = form.querySelector('[name="offline_draft_id"]');
         const submissionField = form.querySelector('[name="offline_submission_id"]');
         const resumeId = new URLSearchParams(location.search).get('resume');
@@ -486,24 +492,32 @@
 
         if (resumeId && resumeId === activeDraftId) {
             restoring = true;
-            const draft = await storage.get('drafts', activeDraftId);
-            if (draft && String(draft.userId) === String(userId)) {
-                const submitButtons = [...form.querySelectorAll('[type="submit"]')];
-                submitButtons.forEach(button => { button.disabled = true; });
-                await restoreDraft(draft);
-                submitButtons.forEach(button => { button.disabled = false; });
-                if (submissionField && await storage.get('outbox', activeDraftId)) {
-                    submissionField.value = activeDraftId;
+            try {
+                if (storage) {
+                    const draft = await storage.get('drafts', activeDraftId);
+                    if (draft && String(draft.userId) === String(userId)) {
+                        const submitButtons = [...form.querySelectorAll('[type="submit"]')];
+                        submitButtons.forEach(button => { button.disabled = true; });
+                        await restoreDraft(draft);
+                        submitButtons.forEach(button => { button.disabled = false; });
+                        if (submissionField && await storage.get('outbox', activeDraftId)) {
+                            submissionField.value = activeDraftId;
+                        }
+                    }
                 }
+            } catch (error) {
+                form.querySelectorAll('[type="submit"]').forEach(button => { button.disabled = false; });
+                showStorageError(error);
+            } finally {
+                restoring = false;
             }
-            restoring = false;
             const currentUrl = new URL(location.href);
             const needsReview = currentUrl.searchParams.has('review');
             currentUrl.searchParams.delete('review');
             history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
             if (needsReview) setNotice('Please review the saved answers and submit again.');
-        } else {
-            await saveDraft();
+        } else if (storage) {
+            await saveDraft().catch(showStorageError);
         }
 
         form.addEventListener('input', queueDraftSave);
@@ -515,25 +529,28 @@
         form.addEventListener('input', () => {
             form.parentElement.querySelector('[data-submit-error]')?.remove();
         });
-        form.closest('.check-form-page')?.querySelectorAll('[data-save-draft-before-navigation]')
-            .forEach(link => {
-                link.addEventListener('click', event => {
-                    if (event.defaultPrevented || event.button !== 0
-                        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
-                        || link.target || link.hasAttribute('download')) return;
-                    const target = new URL(link.href, location.href);
-                    if (target.origin !== location.origin) return;
-                    event.preventDefault();
-                    link.setAttribute('aria-disabled', 'true');
-                    clearTimeout(savingTimer);
-                    saveDraft()
-                        .then(() => location.assign(link.href))
-                        .catch(error => {
-                            link.removeAttribute('aria-disabled');
-                            showStorageError(error);
-                        });
-                });
+        const navigationLinks = new Set([
+            ...(form.closest('.check-form-page')?.querySelectorAll('a[href]') || []),
+            ...document.querySelectorAll('.mbar a[href], .sidebar a[href]'),
+        ]);
+        navigationLinks.forEach(link => {
+            link.addEventListener('click', event => {
+                if (event.defaultPrevented || event.button !== 0
+                    || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+                    || link.target || link.hasAttribute('download')) return;
+                const target = new URL(link.href, location.href);
+                if (target.origin !== location.origin) return;
+                event.preventDefault();
+                link.setAttribute('aria-disabled', 'true');
+                clearTimeout(savingTimer);
+                saveDraft()
+                    .then(() => location.assign(link.href))
+                    .catch(error => {
+                        link.removeAttribute('aria-disabled');
+                        showStorageError(error);
+                    });
             });
+        });
         form.addEventListener('submit', event => {
             if (stopping) {
                 event.preventDefault();
@@ -577,15 +594,21 @@
     }
 
     async function submitOnline() {
-        if (!form || !storage || !activeDraftId) {
-            setNotice('This page cannot save your check. Keep it open until the connection returns.');
+        if (!form || !activeDraftId) {
+            setNotice('This page cannot submit your check. Refresh it and try again.');
             return;
         }
         const submissionField = form.querySelector('[name="offline_submission_id"]');
         const userField = form.querySelector('[name="offline_user_id"]');
         if (submissionField) submissionField.value = activeDraftId;
         if (userField) userField.value = userId;
-        await saveDraft();
+        if (storage) {
+            try {
+                await saveDraft();
+            } catch (error) {
+                showStorageError(error);
+            }
+        }
 
         try {
             const entries = await submissionEntries(serializeForm(form), activeDraftId);
@@ -794,8 +817,8 @@
     }
 
     async function init() {
-        await initializeServiceWorker();
-        if (!storage || !userId) return;
+        initializeServiceWorker();
+        if (!userId) return;
         try {
             const pageParams = new URLSearchParams(location.search);
             const completedId = pageParams.get('completed');
@@ -806,11 +829,11 @@
                 history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
             }
             await refreshDashboard();
-            await initializeForm();
-            await processOutbox();
         } catch (error) {
             showStorageError(error);
         }
+        await initializeForm().catch(showStorageError);
+        await processOutbox();
     }
 
     sessionToggle?.addEventListener('click', () => {
@@ -818,6 +841,9 @@
         refreshDashboard().catch(showStorageError);
     });
 
+    window.addEventListener('pageshow', () => {
+        refreshDashboard().catch(showStorageError);
+    });
     window.addEventListener('offline', () => refreshDashboard().catch(showStorageError));
     document.querySelectorAll('form[data-offline-logout]').forEach(logoutForm => {
         logoutForm.addEventListener('submit', prepareLogout);
@@ -828,7 +854,9 @@
         processOutbox();
     });
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) processOutbox();
+        if (document.visibilityState !== 'visible') return;
+        refreshDashboard().catch(showStorageError);
+        if (navigator.onLine) processOutbox();
     });
     init();
 })();

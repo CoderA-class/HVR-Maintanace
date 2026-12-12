@@ -226,6 +226,7 @@ def create_check_image_upload_url():
     session[PENDING_IMAGE_UPLOADS_SESSION_KEY] = pending
     return jsonify(
         enabled=True,
+        upsert=existing_path is not None,
         api_key=current_app.config["SUPABASE_ANON_KEY"],
         **upload,
     )

@@ -180,14 +180,23 @@ class MobileRoomActionTests(unittest.TestCase):
                 json={"submission_id": submission_id, "image_index": 0},
                 headers={"X-CSRF-Token": "test-token"},
             )
+            retry_response = self.client.post(
+                "/checks/images/upload-url",
+                json={"submission_id": submission_id, "image_index": 0},
+                headers={"X-CSRF-Token": "test-token"},
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["enabled"])
+        self.assertFalse(response.get_json()["upsert"])
         with self.client.session_transaction() as session:
             self.assertEqual(
                 session["_pending_check_image_uploads"][submission_id.replace("-", "")],
                 [path],
             )
+
+        self.assertEqual(retry_response.status_code, 200)
+        self.assertTrue(retry_response.get_json()["upsert"])
 
     def test_check_photo_upload_url_rejects_missing_csrf(self):
         with patch("app.routes.checks.storage_configured", return_value=True):

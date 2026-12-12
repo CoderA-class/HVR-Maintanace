@@ -45,6 +45,29 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.assertIn("storage.get('drafts', activeDraftId)", initialize_form)
         self.assertNotIn("currentUrl.searchParams.delete('resume')", initialize_form)
 
+    def test_mobile_dashboard_refreshes_local_drafts_when_restored(self):
+        self.assertIn("window.addEventListener('pageshow'", self.offline_script)
+        self.assertIn("document.visibilityState !== 'visible'", self.offline_script)
+
+    def test_mobile_navigation_saves_the_active_draft_before_leaving(self):
+        self.assertIn(".mbar a[href], .sidebar a[href]", self.offline_script)
+        self.assertIn("saveDraft()", self.offline_script)
+
+    def test_online_photo_submission_is_not_blocked_by_local_storage(self):
+        initialize_form = self.offline_script.split("async function initializeForm()", 1)[
+            1
+        ].split("async function submitOnline()", 1)[0]
+        submit_online = self.offline_script.split("async function submitOnline()", 1)[
+            1
+        ].split("async function enqueueSubmission()", 1)[0]
+        initialize = self.offline_script.split("async function init()", 1)[1].split(
+            "sessionToggle?.addEventListener", 1
+        )[0]
+
+        self.assertIn("if (!form || !userId) return;", initialize_form)
+        self.assertNotIn("!storage", submit_online)
+        self.assertIn("if (!userId) return;", initialize)
+
     def test_submitted_check_draft_is_not_recreated_during_navigation(self):
         submit_online = self.offline_script.split("async function submitOnline()", 1)[
             1
