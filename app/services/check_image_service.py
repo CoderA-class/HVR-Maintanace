@@ -229,13 +229,8 @@ def register_uploaded_check_images(group_id: str, storage_paths: list[str]) -> l
             size_bytes = int(metadata.get("size") or info.get("size") or 0)
         except (TypeError, ValueError) as exc:
             raise CheckImageValidationError("A photo upload has invalid file details.") from exc
-        content_type = (
-            metadata.get("mimetype") or metadata.get("contentType") or info.get("contentType") or ""
-        ).lower()
-        if not 0 < size_bytes <= MAX_IMAGE_BYTES or content_type != "image/jpeg":
-            raise CheckImageValidationError(
-                "Each uploaded photo must be a JPEG of 5 MB or smaller. Please choose it again."
-            )
+        if not 0 < size_bytes <= MAX_IMAGE_BYTES:
+            raise CheckImageValidationError("Each uploaded photo must be 5 MB or smaller.")
         try:
             data = download_object(bucket, path)
         except StorageServiceError as exc:
@@ -258,7 +253,7 @@ def register_uploaded_check_images(group_id: str, storage_paths: list[str]) -> l
                 "storage_provider": "supabase",
                 "storage_path": path,
                 "file_name": f"Photo {index}.jpg",
-                "content_type": content_type,
+                "content_type": "image/jpeg",
                 "size_bytes": len(prepared.content),
             }
         )

@@ -163,6 +163,34 @@ class CheckImageServiceTests(unittest.TestCase):
             "check-images", storage_path, saved_image, "image/jpeg", upsert=True
         )
 
+    def test_registered_storage_upload_normalizes_camera_image_with_non_jpeg_metadata(self):
+        source = io.BytesIO()
+        Image.new("RGB", (40, 20), color="teal").save(source, format="PNG")
+        image_bytes = source.getvalue()
+        submission_id = str(uuid.uuid4())
+        storage_path = f"{uuid.UUID(submission_id).hex}/{uuid.uuid4().hex}.jpg"
+        app = Flask(__name__)
+        app.config.update(
+            SUPABASE_URL="https://project.supabase.co",
+            SUPABASE_SERVICE_ROLE_KEY="test-service-role-key",
+            SUPABASE_CHECK_IMAGES_BUCKET="check-images",
+        )
+        with (
+            app.app_context(),
+            patch(
+                "app.services.check_image_service.object_info",
+                return_value={"metadata": {"size": len(image_bytes), "mimetype": "image/png"}},
+            ),
+            patch("app.services.check_image_service.download_object", return_value=image_bytes),
+            patch("app.services.check_image_service.upload_object") as upload_object,
+        ):
+            registered = register_uploaded_check_images(submission_id, [storage_path])
+
+        self.assertEqual(registered[0]["content_type"], "image/jpeg")
+        saved_image = upload_object.call_args.args[2]
+        with Image.open(io.BytesIO(saved_image)) as saved:
+            self.assertEqual(saved.format, "JPEG")
+
     def test_registered_storage_upload_rejects_objects_outside_submission_group(self):
         app = Flask(__name__)
         app.config.update(

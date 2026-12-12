@@ -443,6 +443,9 @@
         activeDraftId = idPattern.test(resumeId || '') ? resumeId : (
             idPattern.test(postedId) ? postedId : newId()
         );
+        const currentUrl = new URL(location.href);
+        currentUrl.searchParams.set('resume', activeDraftId);
+        history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
         if (draftField) draftField.value = activeDraftId;
         const userField = form.querySelector('[name="offline_user_id"]');
         if (userField) userField.value = userId;
@@ -486,7 +489,6 @@
             restoring = false;
             const currentUrl = new URL(location.href);
             const needsReview = currentUrl.searchParams.has('review');
-            currentUrl.searchParams.delete('resume');
             currentUrl.searchParams.delete('review');
             history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
             if (needsReview) setNotice('Please review the saved answers and submit again.');

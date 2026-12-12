@@ -36,6 +36,15 @@ class OfflineWorkflowTests(unittest.TestCase):
         self.assertIn("storage.remove('drafts', activeDraftId)", save_draft)
         self.assertIn("meaningful(draft.fields)", refresh_dashboard)
 
+    def test_refresh_keeps_the_active_draft_id_available_for_restoration(self):
+        initialize_form = self.offline_script.split("async function initializeForm()", 1)[
+            1
+        ].split("async function submitOnline()", 1)[0]
+
+        self.assertIn("currentUrl.searchParams.set('resume', activeDraftId)", initialize_form)
+        self.assertIn("storage.get('drafts', activeDraftId)", initialize_form)
+        self.assertNotIn("currentUrl.searchParams.delete('resume')", initialize_form)
+
     def test_work_in_progress_list_starts_collapsed_and_can_expand(self):
         self.assertIn('id="check-session-toggle"', self.dashboard_template)
         self.assertIn('aria-controls="check-session-list"', self.dashboard_template)
