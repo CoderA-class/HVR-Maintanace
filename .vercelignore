@@ -1,0 +1,2 @@
+# This file only configures Ruff; use the locked runtime dependencies in requirements.txt.
+pyproject.toml
