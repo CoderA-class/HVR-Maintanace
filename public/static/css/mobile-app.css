@@ -1121,7 +1121,16 @@ a:hover { color: var(--brand); }
 .room-qr .icon-btn, .room-hover-edit { min-width: 44px; min-height: 44px; }
 
 @media (min-width: 901px) {
-    #room-modal { position: fixed; inset: 0 0 0 auto; width: min(620px, 48vw); height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+    #room-modal {
+        position: fixed;
+        inset: 50% auto auto 50%;
+        transform: translate(-50%, -50%);
+        width: min(1120px, calc(100vw - 48px));
+        height: auto;
+        max-height: calc(100dvh - 48px);
+        margin: 0;
+        border-radius: var(--radius-card);
+    }
 }
 @media (min-width: 1101px) {
     .dash-workspace { grid-template-columns: minmax(0, 1.8fr) minmax(290px, .72fr); grid-template-areas: "plan summary"; }

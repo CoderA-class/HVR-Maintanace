@@ -1,6 +1,7 @@
 import json
 import hashlib
 import os
+import re
 import time
 import unittest
 from unittest.mock import patch
@@ -847,7 +848,7 @@ class MobileRoomActionTests(unittest.TestCase):
             self.assertIn(label, markup)
         self.assertIn('id="mobile-action-sheet"', markup)
         self.assertIn('<nav class="mbar mbar-admin"', markup)
-        self.assertIn("All clear", markup)
+        self.assertIn("No active requests", markup)
         self.assertIn("No reports yet", markup)
         header = markup.split('<header class="app-header">', 1)[1].split("</header>", 1)[0]
         self.assertIn("Sign out", header)
@@ -897,7 +898,8 @@ class MobileRoomActionTests(unittest.TestCase):
         markup = response.get_data(as_text=True)
         self.assertIn("No checks in the last six months", markup)
         self.assertIn("No reports yet", markup)
-        self.assertIn("All clear", markup)
+        self.assertIn("No active requests", markup)
+        self.assertNotIn("All clear", markup)
         self.assertNotIn('class="checks-chart"', markup)
 
     def test_staff_dashboard_data_includes_monthly_checks_for_shared_chart(self):
@@ -1032,6 +1034,31 @@ class MobileRoomActionTests(unittest.TestCase):
         inspection_position = markup.index("<h3>Inspection</h3>")
         self.assertLess(inventory_position, maintenance_position)
         self.assertLess(maintenance_position, inspection_position)
+
+    def test_desktop_room_modal_and_maintenance_summary_layout(self):
+        project_root = Path(__file__).parents[1]
+        mobile_styles = (project_root / "public" / "static" / "css" / "mobile-app.css").read_text(
+            encoding="utf-8"
+        )
+        dashboard_template = (project_root / "app" / "templates" / "dashboard.html").read_text(
+            encoding="utf-8"
+        )
+        bundle_response = self.client.get("/assets/app.bundle.css")
+        bundle_css = bundle_response.get_data(as_text=True)
+        maintenance_rules = re.findall(r"\.maintenance-summary\s*\{([^}]*)\}", bundle_css)
+
+        self.assertEqual(bundle_response.status_code, 200)
+        self.assertIn("inset: 50% auto auto 50%;", mobile_styles)
+        self.assertIn("transform: translate(-50%, -50%);", mobile_styles)
+        self.assertTrue(
+            any(
+                "display: grid;" in rule
+                and "flex: 0 0 auto;" in rule
+                and "min-height: auto;" in rule
+                for rule in maintenance_rules
+            )
+        )
+        self.assertNotIn('class="empty-state empty-state-compact maintenance-empty-state"', dashboard_template)
 
     def test_mobile_standard_tables_keep_headers_inside_scroll_regions(self):
         project_root = Path(__file__).parents[1]

@@ -119,11 +119,6 @@
                         <span class="maintenance-track"><span class="in-progress" style="width: {{ stats.in_progress_percent }}%"></span></span>
                     </span>
                 </span>
-                {% else %}
-                <span class="empty-state empty-state-compact maintenance-empty-state" role="status">
-                    <span class="empty-state-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
-                    <span class="empty-state-copy"><strong>{{ _('All clear') }}</strong><span>{{ _('No active maintenance requests.') }}</span></span>
-                </span>
                 {% endif %}
             </a>
             <section class="recent-reports" aria-labelledby="recent-reports-title">
